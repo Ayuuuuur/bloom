@@ -1,6 +1,18 @@
 # bloom
 
-Bloom is a personal life management app where goals grow into plants as milestones are completed. Ticket 01 provides a static welcome page and the project foundation. Feature routes, Auth.js, and database models are reserved for later tickets.
+Bloom is a personal life management app where goals grow into plants as milestones are completed. Open [the garden](http://localhost:3000/garden) or [the dashboard](http://localhost:3000/dashboard) to explore the interactive frontend. The original welcome page remains at `/`.
+
+## Garden demo
+
+Run `npm ci` on a fresh checkout, then `npm run dev`. The garden runs without Docker or a database. The weather and Nada profile are illustrative. Journal and Finance are reserved for later tickets.
+
+Select a plant to inspect its milestones and complete its daily task. You can also check a task under Today’s Progress. Practice coding moves the daisy from 45% to 50%, and reviewing Italian words moves the tulip from 20% to 25%. The first two demo tasks start completed.
+
+Each completed task adds five points once per local day, capped at 100%. Stages begin at 0%, 25%, 50% and 85%. Milestones represent demo progress in quarters. Weekly Growth shows daily task counts over the last seven days. Missed days leave progress intact.
+
+Demo data lives in `src/modules/garden/demo.ts` and persists in browser storage under `bloom.garden.v1`. Open a private window for a fresh demo. Run `node tests/growth.test.mjs` with Node 24 to check growth rules.
+
+[Desktop](docs/screenshots/desktop.png) · [Tablet](docs/screenshots/tablet.png) · [Phone](docs/screenshots/mobile.png) · [Watering](docs/screenshots/watering.png)
 
 ## Local setup
 
