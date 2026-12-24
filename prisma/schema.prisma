@@ -18,6 +18,7 @@ enum Stage {
   Sprout
   Growing
   Blooming
+  Developing
 }
 
 enum Species {
@@ -41,19 +42,22 @@ model User {
 }
 
 model Goal {
-  id           String      @id @default(cuid())
+  id           String           @id @default(cuid())
   userId       String
-  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   title        String
-  description  String      @default("")
-  category     String      @default("Personal")
-  targetValue  Decimal     @db.Decimal(14, 3)
-  currentValue Decimal     @default(0) @db.Decimal(14, 3)
-  unit         String
-  deadline     DateTime?   @db.Date
-  status       Status      @default(ACTIVE)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  description  String           @default("")
+  category     String           @default("Personal")
+  durationDays Int
+  startDate    DateTime         @db.Date
+  completions  TaskCompletion[]
+  targetValue  Decimal?         @db.Decimal(14, 3)
+  currentValue Decimal          @default(0) @db.Decimal(14, 3)
+  unit         String?
+  deadline     DateTime?        @db.Date
+  status       Status           @default(ACTIVE)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
   plant        Plant?
   milestones   Milestone[]
   tasks        DailyTask[]
@@ -67,7 +71,7 @@ model Plant {
   goal             Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
   plantType        Species
   growthStage      Stage
-  growthPercentage Int
+  growthPercentage Int?
   positionX        Int
   positionY        Int
   createdAt        DateTime        @default(now())
@@ -104,15 +108,20 @@ model DailyTask {
 }
 
 model TaskCompletion {
-  id            String         @id @default(cuid())
-  taskId        String         @unique
-  task          DailyTask      @relation(fields: [taskId], references: [id], onDelete: Restrict)
-  userId        String
-  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  completedAt   DateTime       @default(now())
-  progressAdded Decimal        @db.Decimal(14, 3)
-  event         WateringEvent?
+  id             String         @id @default(cuid())
+  goalId         String
+  goal           Goal           @relation(fields: [goalId], references: [id], onDelete: Restrict)
+  completionDate DateTime?      @db.Date
+  taskId         String?        @unique
+  task           DailyTask?     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  completedAt    DateTime       @default(now())
+  progressAdded  Decimal        @db.Decimal(14, 3)
+  event          WateringEvent?
 
+  @@unique([goalId, completionDate])
+  @@index([userId, completionDate])
   @@index([userId, completedAt])
 }
 
@@ -124,8 +133,10 @@ model WateringEvent {
   user             User           @relation(fields: [userId], references: [id], onDelete: Restrict)
   taskCompletionId String         @unique
   taskCompletion   TaskCompletion @relation(fields: [taskCompletionId], references: [id], onDelete: Restrict)
-  growthBefore     Int
-  growthAfter      Int
+  growthBefore     Int?
+  growthAfter      Int?
+  daysBefore       Int?
+  daysAfter        Int?
   createdAt        DateTime       @default(now())
 
   @@index([plantId, createdAt])
