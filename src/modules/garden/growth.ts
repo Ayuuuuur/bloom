@@ -1,20 +1,44 @@
-export function stage(value: number): "Blooming" | "Growing" | "Sprout" | "Seed" {
-  return value >= 85
-    ? "Blooming"
-    : value >= 50
-      ? "Growing"
-      : value >= 25
-        ? "Sprout"
-        : "Seed";
-}
-export function growth(current: number, target: number) {
-  const growthPercentage = Math.floor(
-    (Math.round(current * 1000) * 100) / Math.round(target * 1000),
+const dayMs = 86400000;
+export function localDate(timezone: string, instant = new Date()) {
+  return new Date(
+    instant.toLocaleDateString("sv-SE", { timeZone: timezone }) + "T00:00:00Z",
   );
-  return { growthPercentage, growthStage: stage(growthPercentage) };
 }
-export function award(current: number, target: number, credit: number) {
-  const before = Math.round(current * 1000);
-  const after = Math.min(Math.round(target * 1000), before + Math.round(credit * 1000));
-  return { currentValue: after / 1000, progressAdded: (after - before) / 1000 };
+export function iso(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+export function growth(days: number, total: number) {
+  const growthStage =
+    days === 0
+      ? "Seed"
+      : days >= total
+        ? "Blooming"
+        : days * 10 >= total * 6
+          ? "Developing"
+          : days * 10 >= total * 3
+            ? "Growing"
+            : "Sprout";
+  return {
+    growthStage: growthStage as "Seed" | "Sprout" | "Growing" | "Developing" | "Blooming",
+    status: days >= total ? ("COMPLETED" as const) : ("ACTIVE" as const),
+  };
+}
+// Calendar dates are represented as UTC midnights, so DST never changes a step.
+export function journey(start: Date, total: number, history: Date[], today: Date) {
+  const dates = history.map(iso);
+  const completedDays = dates.length;
+  const doneToday = dates.includes(iso(today));
+  const remaining = total - completedDays;
+  const next = Math.max(+start, +today + (doneToday ? dayMs : 0));
+  const expected =
+    remaining > 0 ? iso(new Date(next + (remaining - 1) * dayMs)) : dates.at(-1);
+  return {
+    completedDays,
+    durationDays: total,
+    dates,
+    doneToday,
+    start: iso(start),
+    expected,
+    canComplete: remaining > 0 && !doneToday && today >= start,
+  };
 }
