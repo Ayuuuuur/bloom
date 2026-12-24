@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #f8f6ec;
+  --color-cream: #fffdf6;
+  --color-forest: #183c30;
+  --color-sage: #789575;
+  --color-moss: #48674e;
+  --color-leaf: #cddbc1;
+  --color-border: #dfe4d5;
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-sans: system-ui, sans-serif;
+  --radius-card: 1.5rem;
+  --shadow-card: 0 14px 48px #203b2810;
+}
+
+body {
+  background: var(--color-ivory);
+  color: var(--color-forest);
+  font-family: var(--font-sans);
+}
