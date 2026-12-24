@@ -1,3 +1,4 @@
+import { appearance, days } from "./appearance";
 import Image from "next/image";
 import { motion, useReducedMotion } from "motion/react";
 import { BookOpen, Dumbbell, Globe, Laptop } from "lucide-react";
@@ -55,25 +56,24 @@ function Watering({ size }: { size: number }) {
 
 function GardenPlant({
   goal,
-  value,
   watering,
   open,
 }: {
   goal: Goal;
-  value: number;
+
   watering: boolean;
   open: () => void;
 }) {
   const Icon = icons[goal.plant];
   const reduced = useReducedMotion();
   const phase = goal.stage;
-  const size = { Seed: 0.6, Sprout: 0.74, Growing: 0.84, Blooming: 1 }[phase];
+  const { src, size, label } = appearance(goal);
   return (
     <button
       id={"plant-" + goal.plantId}
       className={"plant slot-" + goal.x + (watering && !reduced ? " receiving" : "")}
       style={{ left: goal.x + "%", top: goal.y + "%" }}
-      aria-label={goal.name + ", " + value + "%, " + phase}
+      aria-label={goal.name + ", " + days(goal) + ", " + label}
       onClick={open}
     >
       <motion.div
@@ -99,11 +99,7 @@ function GardenPlant({
             transition={{ delay: 0.65, duration: 0.7 }}
           >
             <Image
-              src={
-                "/images/plants/" +
-                (phase === "Seed" ? "seed" : phase === "Sprout" ? "sprout" : goal.plant) +
-                ".webp"
-              }
+              src={src}
               alt=""
               fill
               unoptimized
@@ -116,10 +112,15 @@ function GardenPlant({
         <Icon size={21} />
         <span>
           {goal.name}
-          <small>{value}%</small>
+          <small>{days(goal)}</small>
         </span>
         <span className="track">
-          <span style={{ width: value + "%" }} />
+          <span
+            style={{
+              transformOrigin: "left",
+              transform: "scaleX(" + goal.completedDays / goal.durationDays + ")",
+            }}
+          />
         </span>
       </span>
       {watering && !reduced && (
@@ -179,7 +180,7 @@ export function Scene({
         <GardenPlant
           key={g.plantId}
           goal={g}
-          value={g.progress}
+
           watering={active === g.plantId}
           open={() => select(g)}
         />
