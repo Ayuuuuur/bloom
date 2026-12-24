@@ -24,43 +24,49 @@ npm run dev
 
 ## Try watering
 
-1. Choose **Plant a goal**. Enter Read 12 books, current 5, target 12, unit books.
-2. Add a milestone at 6. Add a daily task for today called Finish a book, with credit 1.
-3. Click the task in the plant panel or check it under Today’s Progress. Watch the plant advance from 41% to 50%. Refresh and verify the milestone and the weekly chart.
-4. A reading habit can instead have credit 0. This waters the plant while leaving the book count unchanged. Edit the goal to record a finished book manually.
+1. Choose **Plant a goal**. Enter Learn Backend Development and 10 days.
+2. Open its plant. Check that the journey shows 0/10 days and ten pending entries.
+3. Click **Complete today's progress**. The saved check-in waters just this plant. Reopen it to see 1/10 days and the date of the first check-in.
+4. Refresh or sign out and back in. The same day stays checked and cannot be credited twice. The next day becomes available at midnight in the account timezone.
 
-Tasks represent individual scheduled dates. Create a new occurrence for another day. Only today’s tasks on active goals can be completed. Schedule changes are available through the API. Missed days never reduce growth. Archiving removes a goal from the garden and retains its history.
+Each numbered day represents one actual check-in. Skipping dates preserves progress and moves the estimated finish forward. The estimate includes today when still available. Completed journeys show their actual final date. Editing a duration below the number of recorded days is rejected.
+
+## Migrating existing goals
+
+Back up an existing database before deploying the migrations. The original numeric fields remain available for historical reference. Each goal gets a start date from its creation timestamp in the owner’s timezone. The migration credits one historical task per goal and scheduled date. Additional same-day task records keep their original timestamps and watering events with a null credit date.
+
+Completed goals with history keep their credited day count as duration. Otherwise, the migration uses an existing day target, an inclusive deadline span, or a 30-day fallback. Duration covers at least one day and all credited days. Old numeric progress creates no artificial dates. Review the migrated duration in **Edit goal**.
 
 ## Architecture
 
 One Next.js App Router application shares a server-only Prisma client. PostgreSQL 17 listens locally on port 5432. Compose runs only the database. Use `docker compose down` to stop it without deleting its volume.
 
 - `src/lib/auth.ts` configures Auth.js credentials with seven-day JWT sessions. Registration stores salted scrypt hashes. Protected pages and each private route resolve the session owner on the server.
-- `src/app/api` handles HTTP, using Zod schemas from `src/validations`. JSON responses use `{data}` or `{error}`. Dates use YYYY-MM-DD. Prisma decimal amounts serialize as strings on resource endpoints. The garden view converts amounts to numbers.
-- `src/modules/goals` owns goal CRUD, plant allocation and milestones. A unique plant foreign key plus nested creation gives each goal one plant. Four positions repeat across garden pages. Milestones reflect current units against their thresholds.
-- `src/modules/garden` owns the dashboard view and watering. A serializable transaction updates the task, records one unique completion, applies the configured units up to the target, recalculates milestones and plant growth, then records one unique event per completion. Both watering routes call the same service. Duplicate requests return a conflict. The browser animates only after success.
-- Growth uses floor(current / target × 100) with up to three decimal places for units. Seed, Sprout, Growing and Blooming begin at 0%, 25%, 50% and 85%. A goal finishes at 100%.
+- `src/app/api` handles HTTP, using Zod schemas from `src/validations`. JSON responses use `{data}` or `{error}`. Dates use YYYY-MM-DD. Goal responses include completedDays, durationDays, dates, start, expected, doneToday and canComplete.
+- `src/modules/goals` creates each goal and its unique plant together. Four positions repeat across garden pages. Archiving retains history.
+- `src/modules/garden` credits one local calendar date per goal. Both plant watering and the compatibility task endpoint use one serializable transaction. A unique goal/date pair prevents duplicate credits. A successful check-in updates the stage and status and records a watering event with the before and after day counts. A second attempt returns 409.
+- Seed means zero dates. For a ten-day goal, days 1–2 are Small sprout, 3–5 Growing plant, 6–9 Developing flower and 10 Fully blooming flower. Other durations scale the two intermediate transitions proportionally. Only the last day blooms.
 - `src/components` and `public/images` preserve the Ticket 02 design. Historical [desktop](docs/screenshots/desktop.png) and [phone](docs/screenshots/mobile.png) screenshots show demo data.
 
 ## API
 
 All paths are under `/api`. Send JSON for mutations that take fields. Auth.js handles credentials login, CSRF, session cookies and sign-out via `/auth/[...nextauth]`. Only registration and Auth.js public flows are available without a session.
 
-| Method             | Path                     | Purpose                                                                                                            |
-| ------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| POST               | /auth/register           | name, email, password, optional timezone (default UTC)                                                             |
-| GET                | /auth/me                 | Current public profile                                                                                             |
-| GET, POST          | /goals                   | List or create with title, targetValue, unit and optional currentValue, category, description, deadline, plantType |
-| GET, PATCH, DELETE | /goals/:id               | View, update or archive                                                                                            |
-| GET                | /garden                  | Dashboard data, today’s tasks and seven days of activity                                                           |
-| GET                | /garden/plants/:id       | Owned plant and goal                                                                                               |
-| POST               | /garden/plants/:id/water | Complete the supplied taskId for this plant                                                                        |
-| GET                | /tasks/today             | Today’s tasks                                                                                                      |
-| POST               | /tasks                   | goalId, title, scheduledDate, optional description and progressValue (default 0)                                   |
-| PATCH              | /tasks/:id               | Edit a pending task                                                                                                |
-| POST               | /tasks/:id/complete      | Complete and water, no body needed                                                                                 |
-| GET, POST          | /goals/:id/milestones    | List or create with title and targetValue                                                                          |
-| PATCH              | /milestones/:id          | Edit title or targetValue                                                                                          |
+| Method             | Path                     | Purpose                                                               |
+| ------------------ | ------------------------ | --------------------------------------------------------------------- |
+| POST               | /auth/register           | name, email, password, optional timezone (default UTC)                |
+| GET                | /auth/me                 | Current public profile                                                |
+| GET, POST          | /goals                   | List or create with only title and durationDays (1–36500)             |
+| GET, PATCH, DELETE | /goals/:id               | View, update or archive                                               |
+| GET                | /garden                  | Dashboard data, today’s check-ins and seven days of activity          |
+| GET                | /garden/plants/:id       | Owned plant and goal                                                  |
+| POST               | /garden/plants/:id/water | Check in for today with no request body. The server supplies the date |
+| GET                | /tasks/today             | Today’s tasks                                                         |
+| POST               | /tasks                   | goalId, title, scheduledDate, optional description                    |
+| PATCH              | /tasks/:id               | Edit a pending task                                                   |
+| POST               | /tasks/:id/complete      | Same daily credit limit as direct plant watering                      |
+| GET, POST          | /goals/:id/milestones    | Optional API with title and targetValue in days                       |
+| PATCH              | /milestones/:id          | Edit title or targetValue                                             |
 
 ## Checks
 
