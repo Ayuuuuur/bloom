@@ -19,3 +19,12 @@ body {
   color: var(--color-forest);
   font-family: var(--font-sans);
 }
+.field {
+  display: block;
+  width: 100%;
+  padding: 0.6em 0.8em;
+  margin-top: 0.25rem;
+  border: 1px solid #b9bc9b;
+  border-radius: 0.8em;
+  background: #fff9f0;
+}

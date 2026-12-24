@@ -1,3 +1,4 @@
+import Link from "next/link";
 export default function Home() {
   return (
     <main className="grid min-h-svh place-items-center p-6 text-center">
@@ -9,6 +10,12 @@ export default function Home() {
         </svg>
         <h1 className="font-display text-8xl tracking-tight sm:text-9xl">Bloom</h1>
         <p className="mt-5 text-lg text-moss">A garden for your goals.</p>
+        <Link
+          href="/dashboard"
+          className="mt-6 inline-block rounded-full bg-moss px-6 py-3 text-white"
+        >
+          Open your garden
+        </Link>
       </div>
     </main>
   );
