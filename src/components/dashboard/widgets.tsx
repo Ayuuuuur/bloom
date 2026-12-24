@@ -1,3 +1,4 @@
+import { days } from "@/components/garden/appearance";
 import Image from "next/image";
 import { Flower2, Star, Sprout, Heart } from "lucide-react";
 import type { Garden } from "@/modules/garden/service";
@@ -5,37 +6,42 @@ import type { Garden } from "@/modules/garden/service";
 export type Tasks = {
   garden: Garden;
   day: number;
-  water: (taskId: string) => void;
+  water: (plantId: string) => void;
   busy: boolean;
 };
 
 export function Today({ garden, water, busy }: Tasks) {
-  const done = garden.goals.flatMap((g) => g.tasks.filter((t) => t.completed));
-  const tasks = garden.goals.flatMap((g) => g.tasks);
-  const percent = tasks.length ? Math.round((100 * done.length) / tasks.length) : 0;
+  const tasks = garden.goals.filter((g) => g.canComplete || g.doneToday);
+  const done = tasks.filter((g) => g.doneToday).length;
+  const turns = tasks.length ? done / tasks.length : 0;
   return (
     <article className="glass">
       <h2>Today’s Progress</h2>
       <div className="flex items-center gap-4">
         <strong
           className="ring-chart"
-          style={{ background: "conic-gradient(#788b62 " + percent + "%,#e5d8c2 0)" }}
+          style={{ background: "conic-gradient(#788b62 " + turns + "turn,#e5d8c2 0)" }}
         >
-          <span>{percent}%</span>
+          <span>
+            {done}/{tasks.length}
+          </span>
         </strong>
         <div className="max-h-32 overflow-auto">
           {tasks.map((g) => (
             <label key={g.id} className="flex items-center gap-2 py-1">
               <input
                 type="checkbox"
-                checked={g.completed}
-                disabled={busy || g.completed}
-                onChange={() => water(g.id)}
+                checked={g.doneToday}
+                disabled={busy || !g.canComplete}
+                onChange={() => water(g.plantId)}
               />
-              {g.title}
+              <span>
+                {g.name}
+                <small>{days(g)}</small>
+              </span>
             </label>
           ))}
-          {!tasks.length && "No tasks today"}
+          {!tasks.length && "No check-ins due"}
         </div>
       </div>
     </article>
@@ -58,7 +64,7 @@ export function Stats({ garden }: { garden: Garden }) {
         </div>
         <div>
           <Star fill="#f6c764" color="#ca8b38" />
-          <b>{goals.length}</b>Goals
+          <b>{goals.reduce((n, g) => n + g.completedDays, 0)}</b>Days
         </div>
       </div>
     </article>
@@ -79,8 +85,8 @@ export function Weekly({ garden, day }: Pick<Tasks, "garden" | "day">) {
             timeZone: "UTC",
           });
           return (
-            <div key={date} title={count + " tasks"}>
-              <span className="sr-only">{count} tasks </span>
+            <div key={date} title={count + " check-ins"}>
+              <span className="sr-only">{count} check-ins </span>
               <i style={{ height: (count * 80) / Math.max(4, ...counts) + 2 }} />
               {date}
             </div>

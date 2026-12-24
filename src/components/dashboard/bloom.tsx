@@ -5,6 +5,7 @@ import { X, Sprout } from "lucide-react";
 import { Sidebar, Topbar } from "@/components/layout/navigation";
 import { Scene } from "@/components/garden/scene";
 import type { Garden, Goal } from "@/modules/garden/service";
+import { days } from "@/components/garden/appearance";
 import { signOut } from "next-auth/react";
 import { GoalForm, Details, type Save } from "./goals";
 import { Today, Stats, Weekly, Motivation } from "./widgets";
@@ -49,11 +50,11 @@ export default function Bloom({ initial }: { initial: Garden }) {
   const reduced = useReducedMotion();
   const timers = useRef<number[]>([]);
   const busy = saving || !!active;
-  const pending = goals.flatMap((g) => g.tasks.filter((t) => !t.completed));
+  const pending = goals.filter((g) => g.canComplete);
   const selected = goals.find((g) => g.id === panel);
   const count = Math.max(1, Math.ceil(goals.length / 4));
   const current = Math.min(page, count - 1);
-  const date = new Date(day * 86400000).toISOString().slice(0, 10);
+
   function show(name?: string) {
     setPanel(name);
     setEditing(false);
@@ -84,7 +85,7 @@ export default function Bloom({ initial }: { initial: Garden }) {
       window.removeEventListener("focus", refresh);
     };
   }, [initial]);
-  const save: Save = async (url, method, fields, taskId) => {
+  const save: Save = async (url, method, fields, watering) => {
     if (busy) return;
     setSaving(true);
     setError("");
@@ -92,7 +93,6 @@ export default function Bloom({ initial }: { initial: Garden }) {
       const result = await request<{
         id: string;
         plant?: { id: string };
-        completion?: { progressAdded: string };
       }>(url, method, fields);
       const latest = await request<Garden>("/api/garden", "GET");
       if (latest.user.id !== user.id) {
@@ -101,12 +101,12 @@ export default function Bloom({ initial }: { initial: Garden }) {
       }
       setGarden(latest);
       const target = latest.goals.findIndex((g) =>
-        taskId ? g.plantId === result.plant?.id : g.id === result.id,
+        watering ? g.plantId === result.plant?.id : g.id === result.id,
       );
       if (target >= 0) setPage(Math.floor(target / 4));
       timers.current.forEach(clearTimeout);
       setToast("");
-      if (taskId && result.plant) {
+      if (watering && result.plant) {
         const plantId = result.plant.id;
         close();
         setActive(plantId);
@@ -117,15 +117,7 @@ export default function Bloom({ initial }: { initial: Garden }) {
           }),
         );
         timers.current = [
-          window.setTimeout(
-            () =>
-              setToast(
-                Number(result.completion?.progressAdded)
-                  ? "Your plant is growing!"
-                  : "Your plant is watered!",
-              ),
-            reduced ? 0 : 1100,
-          ),
+          window.setTimeout(() => setToast("Your plant is growing!"), reduced ? 0 : 1100),
           window.setTimeout(() => setActive(undefined), reduced ? 100 : 2300),
           window.setTimeout(() => setToast(""), 4000),
         ];
@@ -144,7 +136,7 @@ export default function Bloom({ initial }: { initial: Garden }) {
     }
   };
   function water(id: string) {
-    void save("/api/tasks/" + id + "/complete", "POST", undefined, id);
+    void save("/api/garden/plants/" + id + "/water", "POST", undefined, true);
   }
   const tasks = { day, garden, water, busy };
   const message = error ? (
@@ -219,11 +211,9 @@ export default function Bloom({ initial }: { initial: Garden }) {
                 <GoalForm goal={selected} save={save} busy={busy} />
               ) : selected ? (
                 <Details
-                  key={
-                    selected.id + selected.tasks.length + ":" + selected.milestones.length
-                  }
+                  key={selected.id}
                   goal={selected}
-                  date={date}
+
                   save={save}
                   edit={() => setEditing(true)}
                   water={water}
@@ -242,7 +232,7 @@ export default function Bloom({ initial }: { initial: Garden }) {
                           className="block py-2"
                           onClick={() => select(g)}
                         >
-                          {g.name} · {g.progress}%
+                          {g.name} · {days(g)}
                         </button>
                       ))}
                       <button className="action" onClick={() => show("New")}>
@@ -254,9 +244,9 @@ export default function Bloom({ initial }: { initial: Garden }) {
                       <button
                         key={t.id}
                         className="block py-2"
-                        onClick={() => show(t.goalId)}
+                        onClick={() => show(t.id)}
                       >
-                        {t.title}
+                        {t.name} · {days(t)}
                       </button>
                     ))
                   ) : panel === "Habits" ? (

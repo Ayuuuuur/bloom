@@ -116,9 +116,7 @@ export function Topbar({
 }) {
   const [query, set] = useState("");
   const matches = goals.filter((g) =>
-    (g.name + " " + g.tasks.map((t) => t.title).join(" "))
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+    g.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   function choose(g: Goal) {
     set("");
@@ -134,7 +132,7 @@ export function Topbar({
         <input
           type="search"
           placeholder="Search anything..."
-          aria-label="Search goals and tasks"
+          aria-label="Search goals"
           value={query}
           onChange={(e) => set(e.target.value)}
           onKeyDown={(e) => {
