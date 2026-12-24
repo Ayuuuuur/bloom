@@ -224,7 +224,7 @@
     height: min(22%, 17vw);
     z-index: 1;
   }
-  .plant.lotus {
+  .plant.slot-42 {
     height: min(25%, 19vw);
     width: 21%;
   }
@@ -239,7 +239,7 @@
     z-index: 2;
   }
   .plant:hover .stem,
-  .lotus .stem {
+  .slot-42 .stem {
     filter: drop-shadow(0 0 10px #fff1a3);
   }
   .tag {
@@ -286,7 +286,7 @@
   .receiving .tag {
     opacity: 0;
   }
-  .tulip .watering {
+  .slot-82 .watering {
     scale: -1 1;
     left: auto;
     right: 50%;
@@ -579,23 +579,23 @@
       background: linear-gradient(#ffefdae0 15%, transparent 48%);
     }
     .plant,
-    .plant.lotus {
+    .plant.slot-42 {
       width: 28%;
       height: 108px;
     }
-    .plant.aster {
+    .plant.slot-17 {
       left: 16% !important;
       top: 60% !important;
     }
-    .plant.lotus {
+    .plant.slot-42 {
       left: 38% !important;
       top: 81% !important;
     }
-    .plant.daisy {
+    .plant.slot-63 {
       left: 62% !important;
       top: 58% !important;
     }
-    .plant.tulip {
+    .plant.slot-82 {
       left: 84% !important;
       top: 79% !important;
     }
@@ -645,7 +645,7 @@
     font-size: 11px;
     padding: 0.4em;
   }
-  .bloom .plant.aster {
+  .bloom .plant.slot-17 {
     left: 18% !important;
   }
   .bloom .welcome {
@@ -659,5 +659,61 @@
   .bloom .welcome {
     font-size: 16px;
     top: 90px;
+  }
+}
+.bloom {
+  .garden-tools,
+  .first-goal {
+    position: absolute;
+    right: 3%;
+    top: max(92px, 12%);
+    z-index: 2;
+    padding: 0.7em 1em;
+    display: flex;
+    gap: 1em;
+  }
+  .first-goal {
+    top: 48%;
+    right: 50%;
+    translate: 50%;
+    font: 1.5em var(--title);
+    white-space: nowrap;
+  }
+  summary {
+    cursor: pointer;
+    margin-top: 1em;
+    color: var(--forest);
+    font-weight: 600;
+  }
+  dialog,
+  .welcome,
+  article {
+    overflow-wrap: anywhere;
+  }
+  .tag span:not(.track) {
+    max-width: 10em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .welcome h1 {
+    max-width: 52vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 740px) {
+  .bloom .garden-tools {
+    top: 164px;
+    font-size: 12px;
+    right: 5%;
+    padding: 0.4em 0.8em;
+  }
+  .bloom .welcome h1 {
+    max-width: 90vw;
+  }
+  .bloom .tag span:not(.track) {
+    display: block;
+    max-width: 7em;
   }
 }

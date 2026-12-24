@@ -1,18 +1,18 @@
 import Image from "next/image";
 import { Flower2, Star, Sprout, Heart } from "lucide-react";
-import { goals, stage, type Garden, type Goal } from "@/modules/garden/demo";
+import type { Garden } from "@/modules/garden/service";
 
 export type Tasks = {
   garden: Garden;
   day: number;
-  water: (goal: Goal) => void;
+  water: (taskId: string) => void;
   busy: boolean;
 };
 
-export function Today({ garden, day, water, busy }: Tasks) {
-  const done = garden.history[day] ?? [];
-  const tasks = goals.filter((g) => garden.progress[g.id] < 100 || done.includes(g.id));
-  const percent = tasks.length ? Math.round((100 * done.length) / tasks.length) : 100;
+export function Today({ garden, water, busy }: Tasks) {
+  const done = garden.goals.flatMap((g) => g.tasks.filter((t) => t.completed));
+  const tasks = garden.goals.flatMap((g) => g.tasks);
+  const percent = tasks.length ? Math.round((100 * done.length) / tasks.length) : 0;
   return (
     <article className="glass">
       <h2>Today’s Progress</h2>
@@ -23,28 +23,27 @@ export function Today({ garden, day, water, busy }: Tasks) {
         >
           <span>{percent}%</span>
         </strong>
-        <div>
+        <div className="max-h-32 overflow-auto">
           {tasks.map((g) => (
             <label key={g.id} className="flex items-center gap-2 py-1">
               <input
                 type="checkbox"
-                checked={done.includes(g.id)}
-                disabled={busy || done.includes(g.id)}
-                onChange={() => water(g)}
+                checked={g.completed}
+                disabled={busy || g.completed}
+                onChange={() => water(g.id)}
               />
-              {g.task}
+              {g.title}
             </label>
           ))}
-          {!tasks.length && "All goals complete!"}
+          {!tasks.length && "No tasks today"}
         </div>
       </div>
     </article>
   );
 }
 export function Stats({ garden }: { garden: Garden }) {
-  const blooming = goals.filter(
-    (g) => stage(garden.progress[g.id]) === "Blooming",
-  ).length;
+  const { goals } = garden;
+  const blooming = goals.filter((g) => g.stage === "Blooming").length;
   return (
     <article className="glass">
       <h2>Your Garden Stats</h2>
@@ -82,7 +81,7 @@ export function Weekly({ garden, day }: Pick<Tasks, "garden" | "day">) {
           return (
             <div key={date} title={count + " tasks"}>
               <span className="sr-only">{count} tasks </span>
-              <i style={{ height: count * 20 + 2 }} />
+              <i style={{ height: (count * 80) / Math.max(4, ...counts) + 2 }} />
               {date}
             </div>
           );

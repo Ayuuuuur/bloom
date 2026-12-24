@@ -16,7 +16,7 @@ import {
   Menu,
 } from "lucide-react";
 import { useState } from "react";
-import { goals, type Goal } from "@/modules/garden/demo";
+import type { Goal } from "@/modules/garden/service";
 
 const items = [
   House,
@@ -102,17 +102,23 @@ export function Sidebar({
   );
 }
 export function Topbar({
+  goals,
+  name,
   menu,
   show,
   select,
 }: {
+  goals: Goal[];
+  name: string;
   menu: () => void;
   show: (s: string) => void;
   select: (g: Goal) => void;
 }) {
   const [query, set] = useState("");
   const matches = goals.filter((g) =>
-    (g.name + " " + g.task).toLowerCase().includes(query.trim().toLowerCase()),
+    (g.name + " " + g.tasks.map((t) => t.title).join(" "))
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   function choose(g: Goal) {
     set("");
@@ -165,7 +171,7 @@ export function Topbar({
           src="/images/plants/avatar.webp"
           width={56}
           height={56}
-          alt="Nada"
+          alt={name}
           unoptimized
         />
       </button>

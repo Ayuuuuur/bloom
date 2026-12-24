@@ -4,47 +4,10 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/
 import { X, Sprout } from "lucide-react";
 import { Sidebar, Topbar } from "@/components/layout/navigation";
 import { Scene } from "@/components/garden/scene";
-import {
-  goals,
-  complete,
-  key,
-  initial,
-  dayNumber,
-  stage,
-  loadGarden,
-  type Goal,
-} from "@/modules/garden/demo";
-import { Today, Stats, Weekly, Motivation, type Tasks } from "./widgets";
-
-function Details({ goal, garden, day, water, busy }: Tasks & { goal: Goal }) {
-  const p = garden.progress[goal.id],
-    index = Math.floor(p / 25);
-  const done = garden.history[day]?.includes(goal.id);
-  return (
-    <>
-      <h2>{goal.name}</h2>
-      <p>{goal.description}</p>
-      <strong>
-        {stage(p)} · {p}%
-      </strong>
-      <progress max="100" value={p} />
-      <h3>Completed milestones</h3>
-      {goal.milestones.slice(0, index).join(" · ") || "Your first milestone is ahead."}
-      <h3>Next milestone</h3>
-      {goal.milestones[index] ?? "Goal complete!"}
-      <h3>Today’s task</h3>
-      <button
-        className="action"
-        disabled={done || busy || p === 100}
-        onClick={() => water(goal)}
-      >
-        {done ? "✓ " : ""}
-        {goal.task}
-      </button>
-    </>
-  );
-}
-
+import type { Garden, Goal } from "@/modules/garden/service";
+import { signOut } from "next-auth/react";
+import { GoalForm, Details, type Save } from "./goals";
+import { Today, Stats, Weekly, Motivation } from "./widgets";
 function Panel({ close, children }: { close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -73,79 +36,161 @@ function Panel({ close, children }: { close: () => void; children: React.ReactNo
   );
 }
 
-export default function Bloom() {
-  const [day, setDay] = useState(0);
-  const [garden, setGarden] = useState(() => initial(0));
-  const [panel, setPanel] = useState<Goal | string>();
+export default function Bloom({ initial }: { initial: Garden }) {
+  const [garden, setGarden] = useState(initial);
+  const { day, goals, user } = garden;
+  const [panel, setPanel] = useState<string>();
   const [active, setActive] = useState<string>();
-  const [toast, setToast] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [page, setPage] = useState(0);
+  const [editing, setEditing] = useState(false);
   const reduced = useReducedMotion();
   const timers = useRef<number[]>([]);
+  const busy = saving || !!active;
+  const pending = goals.flatMap((g) => g.tasks.filter((t) => !t.completed));
+  const selected = goals.find((g) => g.id === panel);
+  const count = Math.max(1, Math.ceil(goals.length / 4));
+  const current = Math.min(page, count - 1);
+  const date = new Date(day * 86400000).toISOString().slice(0, 10);
+  function show(name?: string) {
+    setPanel(name);
+    setEditing(false);
+    setError("");
+  }
+  function close() {
+    show();
+  }
+  function select(g: Goal) {
+    show(g.id);
+  }
   useEffect(() => {
-    function refresh() {
-      const now = dayNumber();
-      setDay(now);
-    }
-    const today = dayNumber();
-    const demo = loadGarden(today);
-    queueMicrotask(() => {
-      setDay(today);
-      setGarden(demo);
-    });
-    const interval = setInterval(refresh, 15000);
+    const ids = timers.current;
+    const refresh = async () => {
+      try {
+        const latest = await request<Garden>("/api/garden", "GET");
+        if (latest.user.id !== initial.user.id || latest.day !== initial.day)
+          window.location.reload();
+      } catch {
+        setError("Could not refresh the garden.");
+      }
+    };
+    const interval = setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
     return () => {
+      ids.forEach(clearTimeout);
       clearInterval(interval);
       window.removeEventListener("focus", refresh);
-      timers.current.forEach(clearTimeout);
     };
-  }, []);
-  useEffect(() => {
-    if (day)
-      try {
-        localStorage.setItem(key, JSON.stringify(garden));
-      } catch {
-        /* Private browsing may disable storage. */
+  }, [initial]);
+  const save: Save = async (url, method, fields, taskId) => {
+    if (busy) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await request<{
+        id: string;
+        plant?: { id: string };
+        completion?: { progressAdded: string };
+      }>(url, method, fields);
+      const latest = await request<Garden>("/api/garden", "GET");
+      if (latest.user.id !== user.id) {
+        window.location.reload();
+        return;
       }
-  }, [garden, day]);
-  function water(goal: Goal) {
-    const now = dayNumber();
-    const next = complete(garden, now, goal.id);
-    if (!day || active || next === garden) return;
-    timers.current.forEach(clearTimeout);
-    setDay(now);
-    setPanel(undefined);
-    setGarden(next);
-    setActive(goal.id);
-    setToast(false);
-    document
-      .querySelector(".plant." + goal.plant)
-      ?.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
-    timers.current = [
-      window.setTimeout(() => setToast(true), reduced ? 0 : 1100),
-      window.setTimeout(() => setActive(undefined), reduced ? 100 : 2300),
-      window.setTimeout(() => setToast(false), 4000),
-    ];
+      setGarden(latest);
+      const target = latest.goals.findIndex((g) =>
+        taskId ? g.plantId === result.plant?.id : g.id === result.id,
+      );
+      if (target >= 0) setPage(Math.floor(target / 4));
+      timers.current.forEach(clearTimeout);
+      setToast("");
+      if (taskId && result.plant) {
+        const plantId = result.plant.id;
+        close();
+        setActive(plantId);
+        requestAnimationFrame(() =>
+          document.getElementById("plant-" + plantId)?.scrollIntoView({
+            block: "center",
+            behavior: reduced ? "instant" : "smooth",
+          }),
+        );
+        timers.current = [
+          window.setTimeout(
+            () =>
+              setToast(
+                Number(result.completion?.progressAdded)
+                  ? "Your plant is growing!"
+                  : "Your plant is watered!",
+              ),
+            reduced ? 0 : 1100,
+          ),
+          window.setTimeout(() => setActive(undefined), reduced ? 100 : 2300),
+          window.setTimeout(() => setToast(""), 4000),
+        ];
+      } else {
+        if (method === "DELETE") close();
+        else if (target >= 0) show(result.id);
+        else {
+          setToast(method === "PATCH" ? "Changes saved" : "Saved to your garden");
+          timers.current = [window.setTimeout(() => setToast(""), 2200)];
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  function water(id: string) {
+    void save("/api/tasks/" + id + "/complete", "POST", undefined, id);
   }
-  const tasks = { day, garden, water, busy: !!active || !day };
-  const close = () => setPanel(undefined);
-  const pending = goals.filter(
-    (g) => garden.progress[g.id] < 100 && !garden.history[day]?.includes(g.id),
-  );
+  const tasks = { day, garden, water, busy };
+  const message = error ? (
+    <p role="alert" className="text-red-900 p-3">
+      {error}
+    </p>
+  ) : saving ? (
+    <p role="status">Saving…</p>
+  ) : null;
   return (
     <MotionConfig reducedMotion="user">
       <div className="bloom">
-        <Sidebar show={setPanel} close={close} />
+        <Sidebar show={show} close={close} />
         <main>
-          <Scene garden={garden} active={active} select={setPanel} />
-          <Topbar menu={() => setPanel("Menu")} show={setPanel} select={setPanel} />
+          <Scene
+            garden={{ ...garden, goals: goals.slice(current * 4, current * 4 + 4) }}
+            active={active}
+            select={select}
+          />
+          <Topbar
+            name={user.name}
+            goals={goals}
+            menu={() => show("Menu")}
+            show={show}
+            select={select}
+          />
           <div className="welcome">
             <h1>
-              Good morning, Nada! <Sprout />
+              Good morning, {user.name}! <Sprout />
             </h1>
             <em>Another step towards your dreams...</em>
-            <small>Day {day ? day - garden.start + 1 : 28} of your journey</small>
+            <small>Day {day - garden.start + 1} of your journey</small>
           </div>
+          <div className="garden-tools glass">
+            {count > 1 && (
+              <button disabled={busy} onClick={() => setPage((current + 1) % count)}>
+                Garden {current + 1}/{count} →
+              </button>
+            )}
+            <button onClick={() => show("New")}>+ Plant a goal</button>
+          </div>
+          {!goals.length && (
+            <button className="first-goal glass" onClick={() => show("New")}>
+              Plant your first goal
+            </button>
+          )}
           <section className="widgets">
             <Today {...tasks} />
             <Stats garden={garden} />
@@ -153,8 +198,9 @@ export default function Bloom() {
             <Motivation />
           </section>
         </main>
+        {!panel && message && <div className="glass toast">{message}</div>}
         <AnimatePresence>
-          {toast && (
+          {toast && !panel && (
             <motion.div
               className="glass toast"
               role="status"
@@ -162,37 +208,71 @@ export default function Bloom() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
             >
-              Your plant is growing!{" "}
-              <Sprout className="inline" color="#586b47" fill="#a3ad83" />
+              {toast} <Sprout className="inline" />
             </motion.div>
           )}
           {panel && (
             <Panel close={close}>
-              {typeof panel !== "string" ? (
-                <Details goal={panel} {...tasks} />
+              {message}
+              {toast && <p role="status">{toast}</p>}
+              {panel === "New" || editing ? (
+                <GoalForm goal={selected} save={save} busy={busy} />
+              ) : selected ? (
+                <Details
+                  key={
+                    selected.id + selected.tasks.length + ":" + selected.milestones.length
+                  }
+                  goal={selected}
+                  date={date}
+                  save={save}
+                  edit={() => setEditing(true)}
+                  water={water}
+                  busy={busy}
+                />
               ) : panel === "Menu" ? (
-                <Sidebar close={close} show={setPanel} />
+                <Sidebar close={close} show={show} />
               ) : (
                 <>
                   <h2>{panel}</h2>
-                  {panel === "Goals" || panel === "Notifications" ? (
-                    (panel === "Goals" ? goals : pending).map((g) => (
+                  {panel === "Goals" ? (
+                    <>
+                      {goals.map((g) => (
+                        <button
+                          key={g.id}
+                          className="block py-2"
+                          onClick={() => select(g)}
+                        >
+                          {g.name} · {g.progress}%
+                        </button>
+                      ))}
+                      <button className="action" onClick={() => show("New")}>
+                        Plant a goal
+                      </button>
+                    </>
+                  ) : panel === "Notifications" ? (
+                    pending.map((t) => (
                       <button
-                        key={g.id}
+                        key={t.id}
                         className="block py-2"
-                        onClick={() => setPanel(g)}
+                        onClick={() => show(t.goalId)}
                       >
-                        {panel === "Goals" ? g.name : g.task} · {garden.progress[g.id]}%
+                        {t.title}
                       </button>
                     ))
                   ) : panel === "Habits" ? (
                     <Today {...tasks} />
                   ) : panel === "Analytics" ? (
                     <Weekly {...tasks} />
-                  ) : panel === "Profile" ? (
-                    "Nada · Local demo profile"
-                  ) : panel === "Settings" ? (
-                    "This demo saves your garden in this browser. Motion follows your device settings."
+                  ) : panel === "Profile" || panel === "Settings" ? (
+                    <>
+                      <p>{user.name}</p>
+                      <button
+                        className="action"
+                        onClick={() => signOut({ redirectTo: "/login" })}
+                      >
+                        Sign out
+                      </button>
+                    </>
                   ) : (
                     "This section is planned for a future release."
                   )}
@@ -205,4 +285,16 @@ export default function Bloom() {
       </div>
     </MotionConfig>
   );
+}
+async function request<T>(url: string, method: string, fields?: object): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(fields),
+    cache: "no-store",
+  });
+  if (response.status === 401) window.location.replace("/login");
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? "Try again.");
+  return result.data;
 }

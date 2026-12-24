@@ -1,9 +1,9 @@
 import Image from "next/image";
 import { motion, useReducedMotion } from "motion/react";
 import { BookOpen, Dumbbell, Globe, Laptop } from "lucide-react";
-import { goals, stage, type Goal, type Garden } from "@/modules/garden/demo";
+import type { Goal, Garden } from "@/modules/garden/service";
 
-const icons = { fitness: Dumbbell, books: BookOpen, code: Laptop, italian: Globe };
+const icons = { aster: Dumbbell, lotus: BookOpen, daisy: Laptop, tulip: Globe };
 
 function Watering({ size }: { size: number }) {
   return (
@@ -64,13 +64,14 @@ function GardenPlant({
   watering: boolean;
   open: () => void;
 }) {
-  const Icon = icons[goal.id];
+  const Icon = icons[goal.plant];
   const reduced = useReducedMotion();
-  const phase = stage(value);
+  const phase = goal.stage;
   const size = { Seed: 0.6, Sprout: 0.74, Growing: 0.84, Blooming: 1 }[phase];
   return (
     <button
-      className={"plant " + goal.plant + (watering && !reduced ? " receiving" : "")}
+      id={"plant-" + goal.plantId}
+      className={"plant slot-" + goal.x + (watering && !reduced ? " receiving" : "")}
       style={{ left: goal.x + "%", top: goal.y + "%" }}
       aria-label={goal.name + ", " + value + "%, " + phase}
       onClick={open}
@@ -174,12 +175,12 @@ export function Scene({
           <path d="M6 10L10 18M44 8L41 15" stroke="#fff7cf" strokeWidth="3" />
         </svg>
       </motion.span>
-      {goals.map((g) => (
+      {garden.goals.map((g) => (
         <GardenPlant
-          key={g.plant}
+          key={g.plantId}
           goal={g}
-          value={garden.progress[g.id]}
-          watering={active === g.id}
+          value={g.progress}
+          watering={active === g.plantId}
           open={() => select(g)}
         />
       ))}
