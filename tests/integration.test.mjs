@@ -68,111 +68,104 @@ test(
       await user.session("callback/credentials", credentials);
       assert.equal((await user.api("auth/me")).id, profile.id);
     }
-    const fields = { title: "Read", targetValue: 12, currentValue: 5, unit: "books" };
+    const fields = { title: "Learn backend", durationDays: 10 };
+    for (const invalid of [
+      { ...fields, durationDays: 0 },
+      { ...fields, durationDays: 1.5 },
+      { ...fields, currentValue: 9 },
+    ]) {
+      assert.equal((await a.send("goals", "POST", invalid)).status, 400);
+    }
     const goal = await a.api("goals", "POST", fields);
-    assert.equal(goal.plant.goalId, goal.id);
-    assert.equal(goal.plant.growthPercentage, 41);
-    const goalPath = "goals/" + goal.id;
+    const path = "goals/" + goal.id;
     const plant = "garden/plants/" + goal.plant.id;
+    const water = plant + "/water";
+    assert.equal(goal.plant.goalId, goal.id);
+    assert.equal(goal.completedDays, 0);
+    assert.equal(goal.plant.growthStage, "Seed");
     assert.equal((await a.api(plant)).goalId, goal.id);
-    assert.equal(
-      (await a.api(goalPath, "PATCH", { title: "Read more" })).title,
-      "Read more",
-    );
+    assert.equal((await a.api(path, "PATCH", { title: "Study" })).title, "Study");
     assert.equal((await a.api("goals")).length, 1);
     assert.equal((await b.api("goals")).length, 0);
-    const m = await a.api(goalPath + "/milestones", "POST", {
-      title: "Half",
-      targetValue: 6,
+    const milestone = await a.api(path + "/milestones", "POST", {
+      title: "Day one",
+      targetValue: 1,
     });
-    await a.api("milestones/" + m.id, "PATCH", { title: "Halfway" });
+    await a.api("milestones/" + milestone.id, "PATCH", { title: "Started" });
     const taskData = {
-      title: "Finish a book",
-      scheduledDate: new Date().toISOString().slice(0, 10),
       goalId: goal.id,
-      progressValue: 1,
+      title: "Practice",
+      scheduledDate: new Date().toISOString().slice(0, 10),
     };
     const task = await a.api("tasks", "POST", taskData);
-    const complete = "tasks/" + task.id + "/complete";
-    await a.api("tasks/" + task.id, "PATCH", { description: "Last chapter" });
+    await a.api("tasks/" + task.id, "PATCH", { description: "First lesson" });
     assert.equal((await a.api("tasks/today")).length, 1);
-    for (const [path, method, data] of [
-      [goalPath, "GET"],
-      [goalPath, "DELETE"],
+    const complete = "tasks/" + task.id + "/complete";
+    for (const [url, method, data] of [
+      [path, "GET"],
+      [path, "DELETE"],
       [plant, "GET"],
+      [water, "POST"],
       [complete, "POST"],
       ["tasks", "POST", taskData],
-      ["milestones/" + m.id, "PATCH", { title: "Other" }],
+      ["milestones/" + milestone.id, "PATCH", { title: "Other" }],
     ]) {
-      assert.equal((await b.send(path, method, data)).status, 404);
+      assert.equal((await b.send(url, method, data)).status, 404);
     }
-    const second = await a.api("goals", "POST", {
-      ...fields,
-      plantType: goal.plant.plantType,
+    const second = await a.api("goals", "POST", { title: "Second", durationDays: 1 });
+    const future = await a.api("tasks", "POST", {
+      ...taskData,
+      scheduledDate: "2099-01-01",
     });
-    assert.notEqual(second.plant.id, goal.plant.id);
+    assert.equal((await a.send("tasks/" + future.id + "/complete", "POST")).status, 409);
     assert.equal(
-      (
-        await a.send("garden/plants/" + second.plant.id + "/water", "POST", {
-          taskId: task.id,
-        })
-      ).status,
-      404,
+      (await a.send(water, "POST", { completionDate: "2099-01-01" })).status,
+      400,
     );
-    assert.equal((await a.send(goalPath, "PATCH", { currentValue: 13 })).status, 400);
     const results = await Promise.all([
+      a.send(water, "POST"),
+      a.send(water, "POST"),
       a.send(complete, "POST"),
-      a.send(plant + "/water", "POST", { taskId: task.id }),
     ]);
-    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-    const state = await a.api(goalPath);
-    assert.equal(Number(state.currentValue), 6);
-    assert.equal(state.plant.growthStage, "Growing");
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409]);
+    const state = await a.api(path);
+    assert.equal(state.completedDays, 1);
+    assert.equal(state.canComplete, false);
+    assert.equal(state.plant.growthStage, "Sprout");
     assert.equal(state.milestones[0].completed, true);
     assert.equal((await a.send(complete, "POST")).status, 409);
+    assert.equal((await a.send(water, "POST")).status, 409);
+    assert.equal((await a.api("goals/" + second.id)).completedDays, 0);
     const events = await db.query('SELECT * FROM "WateringEvent" WHERE "plantId"=$1', [
       goal.plant.id,
     ]);
     assert.equal(events.rowCount, 1);
-    assert.equal(events.rows[0].growthAfter, 50);
-    const other = await a.api("tasks", "POST", { ...taskData, title: "Next book" });
-    // Fail the last insert for this plant, then verify the entire transaction rolled back.
-    assert.match(goal.plant.id, /^[a-z0-9]+$/);
-    const constraint = "fail_" + goal.plant.id;
+    assert.equal(events.rows[0].daysAfter, 1);
+    const other = "garden/plants/" + second.plant.id + "/water";
+    assert.match(second.plant.id, /^[a-z0-9]+$/);
+    const constraint = "fail_" + second.plant.id;
     await db.query(
-      `ALTER TABLE "WateringEvent" ADD CONSTRAINT ${constraint} CHECK ("plantId" <> '${goal.plant.id}') NOT VALID`,
+      `ALTER TABLE "WateringEvent" ADD CONSTRAINT ${constraint} CHECK ("plantId" <> '${second.plant.id}') NOT VALID`,
     );
     try {
-      assert.equal((await a.send("tasks/" + other.id + "/complete", "POST")).status, 500);
-      assert.equal(
-        (await db.query('SELECT id FROM "TaskCompletion" WHERE "taskId"=$1', [other.id]))
-          .rowCount,
-        0,
-      );
-      const after = await a.api(goalPath);
-      assert.equal(Number(after.currentValue), 6);
-      assert.equal(after.tasks.find((t) => t.id === other.id).completed, false);
-      assert.equal(after.plant.growthPercentage, 50);
+      assert.equal((await a.send(other, "POST")).status, 500);
+      const rollback = await a.api("goals/" + second.id);
+      assert.equal(rollback.completedDays, 0);
+      assert.equal(rollback.plant.growthStage, "Seed");
     } finally {
       await db.query(`ALTER TABLE "WateringEvent" DROP CONSTRAINT ${constraint}`);
     }
-    const zero = await a.api("tasks", "POST", { ...taskData, progressValue: 0 });
-    const noCredit = await a.api(plant + "/water", "POST", { taskId: zero.id });
-    assert.equal(noCredit.event.growthBefore, noCredit.event.growthAfter);
-    assert.equal(Number(noCredit.goal.currentValue), 6);
-    const finish = await a.api("tasks", "POST", { ...taskData, progressValue: 10 });
-    const finished = await a.api("tasks/" + finish.id + "/complete", "POST");
-    assert.equal(Number(finished.completion.progressAdded), 6);
+    const finished = await a.api(other, "POST");
     assert.equal(finished.goal.status, "COMPLETED");
-    assert.equal(finished.plant.growthPercentage, 100);
+    assert.equal(finished.plant.growthStage, "Blooming");
     assert.equal(
-      (await a.api("garden")).goals.find((g) => g.id === second.id).progress,
-      41,
+      (await a.api("garden")).goals.find((g) => g.id === goal.id).completedDays,
+      1,
     );
-    await a.api(goalPath, "DELETE");
-    assert.equal((await a.send(goalPath)).status, 404);
+    await a.api(path, "DELETE");
+    assert.equal((await a.send(path)).status, 404);
     assert.equal(
-      (await db.query('SELECT id FROM "TaskCompletion" WHERE "taskId"=$1', [task.id]))
+      (await db.query('SELECT id FROM "TaskCompletion" WHERE "goalId"=$1', [goal.id]))
         .rowCount,
       1,
     );
