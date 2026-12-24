@@ -106,6 +106,20 @@ test(
     ]) {
       assert.equal((await b.send(path, method, data)).status, 404);
     }
+    const second = await a.api("goals", "POST", {
+      ...fields,
+      plantType: goal.plant.plantType,
+    });
+    assert.notEqual(second.plant.id, goal.plant.id);
+    assert.equal(
+      (
+        await a.send("garden/plants/" + second.plant.id + "/water", "POST", {
+          taskId: task.id,
+        })
+      ).status,
+      404,
+    );
+    assert.equal((await a.send(goalPath, "PATCH", { currentValue: 13 })).status, 400);
     const results = await Promise.all([
       a.send(complete, "POST"),
       a.send(plant + "/water", "POST", { taskId: task.id }),
@@ -142,6 +156,19 @@ test(
     } finally {
       await db.query(`ALTER TABLE "WateringEvent" DROP CONSTRAINT ${constraint}`);
     }
+    const zero = await a.api("tasks", "POST", { ...taskData, progressValue: 0 });
+    const noCredit = await a.api(plant + "/water", "POST", { taskId: zero.id });
+    assert.equal(noCredit.event.growthBefore, noCredit.event.growthAfter);
+    assert.equal(Number(noCredit.goal.currentValue), 6);
+    const finish = await a.api("tasks", "POST", { ...taskData, progressValue: 10 });
+    const finished = await a.api("tasks/" + finish.id + "/complete", "POST");
+    assert.equal(Number(finished.completion.progressAdded), 6);
+    assert.equal(finished.goal.status, "COMPLETED");
+    assert.equal(finished.plant.growthPercentage, 100);
+    assert.equal(
+      (await a.api("garden")).goals.find((g) => g.id === second.id).progress,
+      41,
+    );
     await a.api(goalPath, "DELETE");
     assert.equal((await a.send(goalPath)).status, 404);
     assert.equal(
