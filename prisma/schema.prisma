@@ -6,3 +6,128 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Status {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum Stage {
+  Seed
+  Sprout
+  Growing
+  Blooming
+}
+
+enum Species {
+  aster
+  lotus
+  daisy
+  tulip
+}
+
+model User {
+  id           String           @id @default(cuid())
+  name         String
+  email        String           @unique
+  passwordHash String
+  timezone     String           @default("UTC")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  goals        Goal[]
+  completions  TaskCompletion[]
+  events       WateringEvent[]
+}
+
+model Goal {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  title        String
+  description  String      @default("")
+  category     String      @default("Personal")
+  targetValue  Decimal     @db.Decimal(14, 3)
+  currentValue Decimal     @default(0) @db.Decimal(14, 3)
+  unit         String
+  deadline     DateTime?   @db.Date
+  status       Status      @default(ACTIVE)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  plant        Plant?
+  milestones   Milestone[]
+  tasks        DailyTask[]
+
+  @@index([userId, status, createdAt])
+}
+
+model Plant {
+  id               String          @id @default(cuid())
+  goalId           String          @unique
+  goal             Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  plantType        Species
+  growthStage      Stage
+  growthPercentage Int
+  positionX        Int
+  positionY        Int
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  events           WateringEvent[]
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  goalId      String
+  goal        Goal      @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title       String
+  targetValue Decimal   @db.Decimal(14, 3)
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+
+  @@index([goalId, targetValue])
+}
+
+model DailyTask {
+  id            String          @id @default(cuid())
+  goalId        String
+  goal          Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title         String
+  description   String          @default("")
+  scheduledDate DateTime        @db.Date
+  progressValue Decimal         @default(0) @db.Decimal(14, 3)
+  completed     Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  completion    TaskCompletion?
+
+  @@index([goalId, scheduledDate])
+}
+
+model TaskCompletion {
+  id            String         @id @default(cuid())
+  taskId        String         @unique
+  task          DailyTask      @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  completedAt   DateTime       @default(now())
+  progressAdded Decimal        @db.Decimal(14, 3)
+  event         WateringEvent?
+
+  @@index([userId, completedAt])
+}
+
+model WateringEvent {
+  id               String         @id @default(cuid())
+  plantId          String
+  plant            Plant          @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  userId           String
+  user             User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  taskCompletionId String         @unique
+  taskCompletion   TaskCompletion @relation(fields: [taskCompletionId], references: [id], onDelete: Restrict)
+  growthBefore     Int
+  growthAfter      Int
+  createdAt        DateTime       @default(now())
+
+  @@index([plantId, createdAt])
+  @@index([userId, createdAt])
+}
