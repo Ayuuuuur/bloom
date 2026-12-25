@@ -1,6 +1,6 @@
 # Bloom
 
-Bloom is a personal garden for your goals. Each goal grows one plant. The dashboard and garden use the signed-in account’s PostgreSQL records. The illustrated weather and avatar remain decorative. Journal and Finance are reserved for later tickets.
+Bloom is a personal garden for your goals. Each goal grows one plant. The dashboard and garden use the signed-in account’s PostgreSQL records. The illustrated weather and avatar remain decorative. Habits track daily and weekly routines. Journal and Finance are reserved for later tickets.
 
 ## Local setup
 
@@ -31,6 +31,16 @@ npm run dev
 
 Each numbered day represents one actual check-in. Skipping dates preserves progress and moves the estimated finish forward. The estimate includes today when still available. Completed journeys show their actual final date. Editing a duration below the number of recorded days is rejected.
 
+## Habits
+
+Open [Habits](http://localhost:3000/habits) from the sidebar, or complete today's habits from the dashboard. Choose **New habit** and set a name, description, category, daily or weekly frequency, start date and optional reminder time. Weekly habits use a target of 1–7 check-ins per week. Reminder times are shown in the interface only. No notifications are sent.
+
+- Each habit has one check-in per local date, enforced by a unique habit/date record. The server supplies the date from the account timezone.
+- Weeks run Monday to Sunday. A weekly habit stops accepting check-ins once its target is met. Its weekly rate is check-ins divided by target. A daily rate divides by the days elapsed since the start.
+- A daily streak counts consecutive days. A weekly streak counts consecutive weeks that met their target. The current day or week stays open until it ends, so an unfinished period never breaks a streak early. The longest streak is always kept.
+- Archiving hides a habit and stops new check-ins, but its history and calendar stay available under **View archive**.
+- A habit is independent by default and never changes a goal. To link one, pick an active goal in **Water a goal**. The first linked check-in each day waters that goal, if it still needs credit, in the same transaction. Further linked habits that day only record themselves. Archiving a goal keeps the link in habit history.
+
 ## Migrating existing goals
 
 Back up an existing database before deploying the migrations. The original numeric fields remain available for historical reference. Each goal gets a start date from its creation timestamp in the owner’s timezone. The migration credits one historical task per goal and scheduled date. Additional same-day task records keep their original timestamps and watering events with a null credit date.
@@ -58,6 +68,11 @@ All paths are under `/api`. Send JSON for mutations that take fields. Auth.js ha
 | GET                | /auth/me                 | Current public profile                                                |
 | GET, POST          | /goals                   | List or create with only title and durationDays (1–36500)             |
 | GET, PATCH, DELETE | /goals/:id               | View, update or archive                                               |
+| GET, POST          | /habits                  | List (archived=true for archived) or create a habit                   |
+| GET, PATCH, DELETE | /habits/:id              | View, update or archive a habit                                       |
+| POST               | /habits/:id/complete     | Check in for today with no request body                               |
+| GET                | /habits/:id/history      | Completion dates, oldest first                                        |
+| GET                | /habits/overview         | Today's habits, weekly counts and completion rate                     |
 | GET                | /garden                  | Dashboard data, today’s check-ins and seven days of activity          |
 | GET                | /garden/plants/:id       | Owned plant and goal                                                  |
 | POST               | /garden/plants/:id/water | Check in for today with no request body. The server supplies the date |
@@ -72,6 +87,7 @@ All paths are under `/api`. Send JSON for mutations that take fields. Auth.js ha
 
 ```sh
 node tests/growth.test.mjs
+node tests/habits.test.mjs
 npm run db:validate
 npm run lint
 npm run typecheck
@@ -79,7 +95,7 @@ npm run format:check
 npm run build
 ```
 
-Integration tests create two accounts, exercise concurrent requests and temporarily add a database check constraint to verify rollback. Use a dedicated disposable local database ending in `_test`. The test server and test process must use the same database. Run once to create it, then start the production build in this shell.
+Integration tests create accounts, exercise concurrent requests, cover goals and habits, and temporarily add a database check constraint to verify rollback. Use a dedicated disposable local database ending in `_test`. The test server and test process must use the same database. Run once to create it, then start the production build in this shell.
 
 ```sh
 docker compose exec -T db createdb -U bloom bloom_test
