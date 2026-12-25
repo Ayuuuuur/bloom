@@ -29,16 +29,18 @@ enum Species {
 }
 
 model User {
-  id           String           @id @default(cuid())
-  name         String
-  email        String           @unique
-  passwordHash String
-  timezone     String           @default("UTC")
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  goals        Goal[]
-  completions  TaskCompletion[]
-  events       WateringEvent[]
+  id               String            @id @default(cuid())
+  name             String
+  email            String            @unique
+  passwordHash     String
+  timezone         String            @default("UTC")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  goals            Goal[]
+  habits           Habit[]
+  habitCompletions HabitCompletion[]
+  completions      TaskCompletion[]
+  events           WateringEvent[]
 }
 
 model Goal {
@@ -59,6 +61,7 @@ model Goal {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   plant        Plant?
+  habits       Habit[]
   milestones   Milestone[]
   tasks        DailyTask[]
 
@@ -141,4 +144,45 @@ model WateringEvent {
 
   @@index([plantId, createdAt])
   @@index([userId, createdAt])
+}
+
+enum HabitFrequency {
+  DAILY
+  WEEKLY
+}
+
+model Habit {
+  id            String            @id @default(cuid())
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  goalId        String?
+  goal          Goal?             @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  title         String
+  description   String            @default("")
+  category      String
+  frequency     HabitFrequency
+  targetPerWeek Int
+  reminderTime  String?
+  startDate     DateTime          @db.Date
+  archived      Boolean           @default(false)
+  archivedDate  DateTime?         @db.Date
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  completions   HabitCompletion[]
+
+  @@index([userId, archived, startDate])
+  @@index([goalId])
+}
+
+model HabitCompletion {
+  id             String   @id @default(cuid())
+  habitId        String
+  habit          Habit    @relation(fields: [habitId], references: [id], onDelete: Restrict)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  completedAt    DateTime @default(now())
+  completionDate DateTime @db.Date
+
+  @@unique([habitId, completionDate])
+  @@index([userId, completionDate])
 }
