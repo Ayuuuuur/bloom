@@ -68,7 +68,7 @@ export function Sidebar({
               <span>{name}</span>
             </>
           );
-          return i < 2 ? (
+          return i < 2 || name === "Habits" ? (
             <Link
               href={href}
               key={name}

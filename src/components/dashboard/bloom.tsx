@@ -1,6 +1,11 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
+import { usePathname } from "next/navigation";
+import { TodayHabits, HabitDetails, Routines } from "@/components/habits/routines";
+import { Editor } from "@/components/habits/editor";
+import type { HabitView, Overview } from "@/modules/habits/service";
+import "@/components/habits/routines.css";
 import { X, Sprout } from "lucide-react";
 import { Sidebar, Topbar } from "@/components/layout/navigation";
 import { Scene } from "@/components/garden/scene";
@@ -37,7 +42,20 @@ function Panel({ close, children }: { close: () => void; children: React.ReactNo
   );
 }
 
-export default function Bloom({ initial }: { initial: Garden }) {
+export default function Bloom({
+  initial,
+  routines,
+  archives,
+}: {
+  initial: Garden;
+  routines: Overview;
+  archives: HabitView[];
+}) {
+  const path = usePathname();
+  const [overview, setOverview] = useState(routines);
+  const [archived, setArchived] = useState(archives);
+  const generation = useRef(0);
+  const onHabits = path === "/habits";
   const [garden, setGarden] = useState(initial);
   const { day, goals, user } = garden;
   const [panel, setPanel] = useState<string>();
@@ -52,6 +70,8 @@ export default function Bloom({ initial }: { initial: Garden }) {
   const busy = saving || !!active;
   const pending = goals.filter((g) => g.canComplete);
   const selected = goals.find((g) => g.id === panel);
+  const habit =
+    overview.items.find((h) => h.id === panel) ?? archived.find((h) => h.id === panel);
   const count = Math.max(1, Math.ceil(goals.length / 4));
   const current = Math.min(page, count - 1);
 
@@ -70,9 +90,18 @@ export default function Bloom({ initial }: { initial: Garden }) {
     const ids = timers.current;
     const refresh = async () => {
       try {
-        const latest = await request<Garden>("/api/garden", "GET");
+        const version = generation.current;
+        const [latest, updates] = await Promise.all([
+          request<Garden>("/api/garden", "GET"),
+          request<Overview>("/api/habits/overview", "GET"),
+        ]);
+        if (version !== generation.current) return;
         if (latest.user.id !== initial.user.id || latest.day !== initial.day)
           window.location.reload();
+        else {
+          setGarden(latest);
+          setOverview(updates);
+        }
       } catch {
         setError("Could not refresh the garden.");
       }
@@ -87,6 +116,7 @@ export default function Bloom({ initial }: { initial: Garden }) {
   }, [initial]);
   const save: Save = async (url, method, fields, watering) => {
     if (busy) return;
+    generation.current++;
     setSaving(true);
     setError("");
     try {
@@ -94,7 +124,14 @@ export default function Bloom({ initial }: { initial: Garden }) {
         id: string;
         plant?: { id: string };
       }>(url, method, fields);
-      const latest = await request<Garden>("/api/garden", "GET");
+      const isHabit = url.startsWith("/api/habits");
+      const [latest, updates] = await Promise.all([
+        request<Garden>("/api/garden", "GET"),
+        isHabit ? request<Overview>("/api/habits/overview", "GET") : null,
+      ]);
+      if (updates) setOverview(updates);
+      if (isHabit && method === "DELETE")
+        setArchived(await request<HabitView[]>("/api/habits?archived=true", "GET"));
       if (latest.user.id !== user.id) {
         window.location.reload();
         return;
@@ -106,7 +143,19 @@ export default function Bloom({ initial }: { initial: Garden }) {
       if (target >= 0) setPage(Math.floor(target / 4));
       timers.current.forEach(clearTimeout);
       setToast("");
-      if (watering && result.plant) {
+      if (isHabit && (!result.plant || onHabits)) {
+        close();
+        setToast(
+          watering
+            ? result.plant
+              ? "Habit complete · Plant watered!"
+              : "Habit completed!"
+            : method === "DELETE"
+              ? "Habit archived"
+              : "Habit saved",
+        );
+        timers.current = [window.setTimeout(() => setToast(""), 2600)];
+      } else if (watering && result.plant) {
         const plantId = result.plant.id;
         close();
         setActive(plantId);
@@ -132,12 +181,20 @@ export default function Bloom({ initial }: { initial: Garden }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Please try again.");
     } finally {
+      generation.current++;
       setSaving(false);
     }
   };
   function water(id: string) {
     void save("/api/garden/plants/" + id + "/water", "POST", undefined, true);
   }
+  const routinesProps = {
+    data: overview,
+    busy,
+    open: (h: HabitView) => show(h.id),
+    complete: (id: string) =>
+      void save("/api/habits/" + id + "/complete", "POST", undefined, true),
+  };
   const tasks = { day, garden, water, busy };
   const message = error ? (
     <p role="alert" className="text-red-900 p-3">
@@ -150,46 +207,59 @@ export default function Bloom({ initial }: { initial: Garden }) {
     <MotionConfig reducedMotion="user">
       <div className="bloom">
         <Sidebar show={show} close={close} />
-        <main>
-          <Scene
-            garden={{ ...garden, goals: goals.slice(current * 4, current * 4 + 4) }}
-            active={active}
-            select={select}
-          />
-          <Topbar
-            name={user.name}
-            goals={goals}
+        {onHabits ? (
+          <Routines
+            {...routinesProps}
+            archives={archived}
             menu={() => show("Menu")}
-            show={show}
-            select={select}
+            create={() => show("New habit")}
           />
-          <div className="welcome">
-            <h1>
-              Good morning, {user.name}! <Sprout />
-            </h1>
-            <em>Another step towards your dreams...</em>
-            <small>Day {day - garden.start + 1} of your journey</small>
-          </div>
-          <div className="garden-tools glass">
-            {count > 1 && (
-              <button disabled={busy} onClick={() => setPage((current + 1) % count)}>
-                Garden {current + 1}/{count} →
+        ) : (
+          <main>
+            <Scene
+              garden={{ ...garden, goals: goals.slice(current * 4, current * 4 + 4) }}
+              active={active}
+              select={select}
+            />
+            <Topbar
+              name={user.name}
+              goals={goals}
+              menu={() => show("Menu")}
+              show={show}
+              select={select}
+            />
+            <div className="welcome">
+              <h1>
+                Good morning, {user.name}! <Sprout />
+              </h1>
+              <em>Another step towards your dreams...</em>
+              <small>Day {day - garden.start + 1} of your journey</small>
+            </div>
+            <div className="garden-tools glass">
+              {count > 1 && (
+                <button disabled={busy} onClick={() => setPage((current + 1) % count)}>
+                  Garden {current + 1}/{count} →
+                </button>
+              )}
+              <button onClick={() => show("New")}>+ Plant a goal</button>
+            </div>
+            {!goals.length && (
+              <button className="first-goal glass" onClick={() => show("New")}>
+                Plant your first goal
               </button>
             )}
-            <button onClick={() => show("New")}>+ Plant a goal</button>
-          </div>
-          {!goals.length && (
-            <button className="first-goal glass" onClick={() => show("New")}>
-              Plant your first goal
-            </button>
-          )}
-          <section className="widgets">
-            <Today {...tasks} />
-            <Stats garden={garden} />
-            <Weekly {...tasks} />
-            <Motivation />
-          </section>
-        </main>
+            <section className="widgets">
+              <Today {...tasks} />
+              <Stats garden={garden} />
+              <Weekly {...tasks} />
+              {path === "/dashboard" ? (
+                <TodayHabits {...routinesProps} compact />
+              ) : (
+                <Motivation />
+              )}
+            </section>
+          </main>
+        )}
         {!panel && message && <div className="glass toast">{message}</div>}
         <AnimatePresence>
           {toast && !panel && (
@@ -207,7 +277,31 @@ export default function Bloom({ initial }: { initial: Garden }) {
             <Panel close={close}>
               {message}
               {toast && <p role="status">{toast}</p>}
-              {panel === "New" || editing ? (
+              {panel === "New habit" || (habit && editing) ? (
+                <Editor
+                  item={habit}
+                  busy={busy}
+                  goals={goals}
+                  today={overview.today}
+                  save={(fields) =>
+                    void save(
+                      habit ? "/api/habits/" + habit.id : "/api/habits",
+                      habit ? "PATCH" : "POST",
+                      fields,
+                    )
+                  }
+                />
+              ) : habit ? (
+                <HabitDetails
+                  item={habit}
+                  today={overview.today}
+                  goals={goals}
+                  edit={() => setEditing(true)}
+                  busy={busy}
+                  complete={routinesProps.complete}
+                  archive={() => void save("/api/habits/" + habit.id, "DELETE")}
+                />
+              ) : panel === "New" || editing ? (
                 <GoalForm goal={selected} save={save} busy={busy} />
               ) : selected ? (
                 <Details
@@ -249,8 +343,6 @@ export default function Bloom({ initial }: { initial: Garden }) {
                         {t.name} · {days(t)}
                       </button>
                     ))
-                  ) : panel === "Habits" ? (
-                    <Today {...tasks} />
                   ) : panel === "Analytics" ? (
                     <Weekly {...tasks} />
                   ) : panel === "Profile" || panel === "Settings" ? (
