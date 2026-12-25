@@ -173,3 +173,341 @@ test(
     assert.equal((await a.send("auth/me")).status, 401);
   },
 );
+
+const day = 86400000;
+const stamp = (offset = 0) =>
+  new Date(Date.now() + offset * day).toISOString().slice(0, 10);
+const weekStart = (offset = 0) => {
+  const now = new Date(stamp() + "T00:00:00Z");
+  const sinceMonday = (now.getUTCDay() + 6) % 7;
+  return stamp(offset - sinceMonday);
+};
+
+test(
+  "Habits: CRUD, schedules, duplicates, streaks, history, ownership and goal rules",
+  { skip: !process.env.BLOOM_TEST },
+  async (t) => {
+    assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(new URL(url).pathname.endsWith("_test"));
+    const db = new pg.Client({ connectionString: url });
+    await db.connect();
+    t.after(() => db.end());
+    const [a, b] = [client(), client()];
+    for (const user of [a, b]) {
+      const credentials = {
+        email: randomUUID() + "@example.com",
+        password: randomUUID(),
+      };
+      await user.api("auth/register", "POST", { ...credentials, name: "Habit tester" });
+      await user.session("callback/credentials", credentials);
+    }
+    assert.equal((await client().send("habits")).status, 401);
+    assert.equal((await client().send("habits/overview")).status, 401);
+
+    // Validation
+    const base1 = {
+      title: "Read for 20 minutes",
+      frequency: "DAILY",
+      startDate: stamp(),
+    };
+    for (const invalid of [
+      {},
+      { ...base1, title: "   " },
+      { ...base1, frequency: "MONTHLY" },
+      { ...base1, startDate: "tomorrow" },
+      { ...base1, reminderTime: "25:00" },
+      { ...base1, targetPerWeek: 3 },
+      { ...base1, frequency: "WEEKLY" },
+      { ...base1, frequency: "WEEKLY", targetPerWeek: 8 },
+      { ...base1, frequency: "WEEKLY", targetPerWeek: 0 },
+      { ...base1, frequency: "WEEKLY", targetPerWeek: 2.5 },
+      { ...base1, userId: "someone-else" },
+      { ...base1, goalId: "not a valid id" },
+    ]) {
+      assert.equal(
+        (await a.send("habits", "POST", invalid)).status,
+        400,
+        JSON.stringify(invalid),
+      );
+    }
+    assert.equal((await a.send("habits?archived=maybe")).status, 400);
+
+    // CRUD
+    const read = await a.api("habits", "POST", {
+      ...base1,
+      description: "Before bed",
+      category: "Learning",
+      reminderTime: "21:30",
+    });
+    assert.equal(read.frequency, "DAILY");
+    assert.equal(read.targetPerWeek, 7);
+    assert.equal(read.reminderTime, "21:30");
+    assert.equal(read.doneToday, false);
+    assert.equal(read.canComplete, true);
+    const exercise = await a.api("habits", "POST", {
+      title: "Exercise",
+      frequency: "WEEKLY",
+      targetPerWeek: 3,
+      startDate: stamp(),
+    });
+    assert.equal(exercise.category, "Personal");
+    assert.equal((await a.api("habits")).length, 2);
+    assert.equal((await b.api("habits")).length, 0);
+    assert.equal((await a.api("habits/" + read.id)).title, read.title);
+    const edited = await a.api("habits/" + read.id, "PATCH", { title: "Read daily" });
+    assert.equal(edited.title, "Read daily");
+    assert.equal(edited.reminderTime, "21:30");
+    assert.equal((await a.send("habits/" + read.id, "PATCH", {})).status, 400);
+    assert.equal(
+      (await a.send("habits/" + read.id, "PATCH", { frequency: "WEEKLY" })).status,
+      400,
+      "switching to weekly needs a target",
+    );
+    const switched = await a.api("habits/" + exercise.id, "PATCH", {
+      frequency: "DAILY",
+    });
+    assert.equal(switched.targetPerWeek, 7);
+    const back = await a.api("habits/" + exercise.id, "PATCH", {
+      frequency: "WEEKLY",
+      targetPerWeek: 4,
+    });
+    assert.equal(back.targetPerWeek, 4);
+
+    // Ownership: every route answers 404 for another account.
+    for (const [path, method, data] of [
+      ["habits/" + read.id, "GET"],
+      ["habits/" + read.id, "PATCH", { title: "Hijacked" }],
+      ["habits/" + read.id, "DELETE"],
+      ["habits/" + read.id + "/complete", "POST"],
+      ["habits/" + read.id + "/history", "GET"],
+    ]) {
+      assert.equal((await b.send(path, method, data)).status, 404, method + " " + path);
+    }
+    assert.equal((await a.api("habits/" + read.id)).title, "Read daily");
+
+    // Completion, duplicate prevention and request shape
+    assert.equal(
+      (
+        await a.send("habits/" + read.id + "/complete", "POST", {
+          completionDate: "2020-01-01",
+        })
+      ).status,
+      400,
+      "clients cannot choose the date",
+    );
+    const results = await Promise.all([
+      a.send("habits/" + read.id + "/complete", "POST"),
+      a.send("habits/" + read.id + "/complete", "POST"),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await a.send("habits/" + read.id + "/complete", "POST")).status, 409);
+    const done = await a.api("habits/" + read.id);
+    assert.deepEqual(
+      [done.doneToday, done.canComplete, done.current, done.longest],
+      [true, false, 1, 1],
+    );
+    assert.deepEqual(await a.api("habits/" + read.id + "/history"), [stamp()]);
+    assert.equal(
+      (await db.query('SELECT 1 FROM "HabitCompletion" WHERE "habitId"=$1', [read.id]))
+        .rowCount,
+      1,
+    );
+    assert.equal((await b.api("habits/overview")).items.length, 0);
+
+    // Weekly habits stop at their target
+    const once = await a.api("habits", "POST", {
+      title: "Long walk",
+      frequency: "WEEKLY",
+      targetPerWeek: 1,
+      startDate: stamp(),
+    });
+    assert.equal(
+      (await a.api("habits/" + once.id + "/complete", "POST")).habit.weekCount,
+      1,
+    );
+    const reached = await a.api("habits/" + once.id);
+    assert.deepEqual([reached.canComplete, reached.weeklyRate], [false, 100]);
+    assert.equal((await a.send("habits/" + once.id + "/complete", "POST")).status, 409);
+
+    // A habit that starts later cannot be completed early
+    const later = await a.api("habits", "POST", {
+      ...base1,
+      title: "Later",
+      startDate: stamp(3),
+    });
+    assert.equal(later.started, false);
+    assert.equal((await a.send("habits/" + later.id + "/complete", "POST")).status, 409);
+
+    // Daily streaks use saved history; a missed day keeps the longest run.
+    const run = await a.api("habits", "POST", {
+      ...base1,
+      title: "Practice coding",
+      startDate: stamp(-6),
+    });
+    async function seed(habitId, days) {
+      for (const offset of days)
+        await db.query(
+          'INSERT INTO "HabitCompletion"(id,"habitId","userId","completionDate") SELECT $1,$2,"userId",$3 FROM "Habit" WHERE id=$2',
+          [randomUUID(), habitId, stamp(offset)],
+        );
+    }
+    await seed(run.id, [-6, -5, -4, -3, -1]);
+    const before = await a.api("habits/" + run.id);
+    assert.deepEqual([before.current, before.longest, before.doneToday], [1, 4, false]);
+    const after = (await a.api("habits/" + run.id + "/complete", "POST")).habit;
+    assert.deepEqual([after.current, after.longest, after.doneToday], [2, 4, true]);
+    assert.deepEqual(
+      await a.api("habits/" + run.id + "/history"),
+      [-6, -5, -4, -3, -1, 0].map(stamp),
+    );
+    assert.equal(
+      (await a.send("habits/" + run.id, "PATCH", { startDate: stamp(-1) })).status,
+      400,
+      "start date cannot hide recorded check-ins",
+    );
+
+    // Weekly streaks count consecutive weeks that met the target.
+    const lift = await a.api("habits", "POST", {
+      title: "Lift",
+      frequency: "WEEKLY",
+      targetPerWeek: 2,
+      startDate: weekStart(-21),
+    });
+    await seed(lift.id, [-21, -20, -14, -13, -7]);
+    const weeks = await a.api("habits/" + lift.id);
+    assert.deepEqual([weeks.current, weeks.longest, weeks.weekCount], [0, 2, 0]);
+    const lifted = (await a.api("habits/" + lift.id + "/complete", "POST")).habit;
+    assert.deepEqual([lifted.longest, lifted.weekCount, lifted.weekTarget], [2, 1, 2]);
+    assert.equal((await a.api("habits/" + lift.id + "/history")).length, 6);
+
+    // Overview combines the real data
+    const overview = await a.api("habits/overview");
+    assert.equal(overview.today, stamp());
+    assert.equal(overview.days.length, 7);
+    assert.equal(overview.days[0].day, weekStart());
+    assert.equal(overview.items.length, 6);
+    assert.ok(overview.done >= 4 && overview.done <= overview.due);
+    assert.ok(overview.rate >= 0 && overview.rate <= 100);
+    assert.equal(
+      overview.days.find((d) => d.day === stamp()).count,
+      overview.items.filter((h) => h.doneToday).length,
+    );
+
+    // Goals: habits never water unrelated goals, and links are validated.
+    const goal = await a.api("goals", "POST", {
+      title: "Learn backend",
+      durationDays: 10,
+    });
+    const other = await a.api("goals", "POST", { title: "Other", durationDays: 10 });
+    const foreign = await b.api("goals", "POST", { title: "Private", durationDays: 5 });
+    assert.equal(
+      (await a.send("habits", "POST", { ...base1, goalId: foreign.id })).status,
+      404,
+      "cannot link another user's goal",
+    );
+    const free = await a.api("habits", "POST", { ...base1, title: "Independent" });
+    const none = await a.api("habits/" + free.id + "/complete", "POST");
+    assert.equal(none.plant, null);
+    const linked = await a.api("habits", "POST", {
+      ...base1,
+      title: "Linked one",
+      goalId: goal.id,
+    });
+    const twin = await a.api("habits", "POST", {
+      ...base1,
+      title: "Linked two",
+      goalId: goal.id,
+    });
+    assert.equal(
+      (await a.send("habits/" + linked.id, "PATCH", { goalId: foreign.id })).status,
+      404,
+    );
+    const water = await a.api("habits/" + linked.id + "/complete", "POST");
+    assert.equal(water.plant.id, goal.plant.id);
+    const second = await a.api("habits/" + twin.id + "/complete", "POST");
+    assert.equal(second.plant, null, "only the first linked check-in waters the goal");
+    assert.equal(second.habit.doneToday, true);
+    assert.equal((await a.api("goals/" + goal.id)).completedDays, 1);
+    assert.equal((await a.api("goals/" + other.id)).completedDays, 0);
+    assert.equal(
+      (await db.query('SELECT 1 FROM "TaskCompletion" WHERE "goalId"=$1', [goal.id]))
+        .rowCount,
+      1,
+    );
+
+    // Concurrent linked habits credit the goal day exactly once.
+    const race = await a.api("goals", "POST", { title: "Race", durationDays: 10 });
+    const pair = [];
+    for (const n of [1, 2])
+      pair.push(
+        await a.api("habits", "POST", { ...base1, title: "Race " + n, goalId: race.id }),
+      );
+    const raced = await Promise.all(
+      pair.map((h) => a.send("habits/" + h.id + "/complete", "POST")),
+    );
+    assert.deepEqual(
+      raced.map((r) => r.status),
+      [200, 200],
+    );
+    assert.equal((await a.api("goals/" + race.id)).completedDays, 1);
+    for (const h of pair) assert.equal((await a.api("habits/" + h.id)).doneToday, true);
+
+    // A failed goal credit rolls the habit check-in back with it.
+    const fail = await a.api("goals", "POST", { title: "Rollback", durationDays: 3 });
+    const risky = await a.api("habits", "POST", {
+      ...base1,
+      title: "Risky",
+      goalId: fail.id,
+    });
+    assert.match(fail.plant.id, /^[a-z0-9]+$/);
+    const constraint = "fail_" + fail.plant.id;
+    await db.query(
+      `ALTER TABLE "WateringEvent" ADD CONSTRAINT ${constraint} CHECK ("plantId" <> '${fail.plant.id}') NOT VALID`,
+    );
+    try {
+      assert.equal(
+        (await a.send("habits/" + risky.id + "/complete", "POST")).status,
+        500,
+      );
+      assert.equal((await a.api("habits/" + risky.id)).doneToday, false);
+      assert.equal((await a.api("goals/" + fail.id)).completedDays, 0);
+    } finally {
+      await db.query(`ALTER TABLE "WateringEvent" DROP CONSTRAINT ${constraint}`);
+    }
+    assert.equal(
+      (await a.api("habits/" + risky.id + "/complete", "POST")).plant.id,
+      fail.plant.id,
+    );
+
+    // Archiving keeps history, stops edits and check-ins, and leaves the goal alone.
+    assert.deepEqual(await a.api("habits/" + run.id, "DELETE"), {
+      id: run.id,
+      archived: true,
+    });
+    assert.equal((await a.send("habits/" + run.id, "DELETE")).status, 404);
+    assert.equal(
+      (await a.api("habits")).some((h) => h.id === run.id),
+      false,
+    );
+    const archive = await a.api("habits?archived=true");
+    assert.equal(archive.length, 1);
+    assert.equal(archive[0].dates.length, 6);
+    assert.equal((await a.api("habits/" + run.id + "/history")).length, 6);
+    assert.equal((await a.send("habits/" + run.id + "/complete", "POST")).status, 409);
+    assert.equal(
+      (await a.send("habits/" + run.id, "PATCH", { title: "Edited" })).status,
+      409,
+    );
+    await a.api("goals/" + goal.id, "DELETE");
+    const orphan = await a.api("habits/" + linked.id);
+    assert.equal(
+      orphan.goalId,
+      goal.id,
+      "history keeps its link after a goal is archived",
+    );
+    assert.equal(
+      (await a.send("habits/" + linked.id, "PATCH", { title: "Still editable" })).status,
+      200,
+    );
+  },
+);
