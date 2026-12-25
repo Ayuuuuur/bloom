@@ -2,7 +2,8 @@ import "server-only";
 import type { Owner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Problem, found } from "@/lib/errors";
-import { atomic, detail, list, owned, today } from "@/modules/goals/service";
+import { atomic, type Tx } from "@/lib/transaction";
+import { detail, list, owned, today } from "@/modules/goals/service";
 import { growth } from "./growth";
 import type { z } from "zod";
 import type * as input from "@/validations/input";
@@ -83,39 +84,53 @@ export function water(user: Owner, target: Target) {
     const updatedTask = task
       ? await db.dailyTask.update({ where: { id: task.id }, data: { completed: true } })
       : null;
-    const completion = await db.taskCompletion.create({
-      data: {
-        goalId: goal.id,
-        userId: user.id,
-        taskId: task?.id,
-        completionDate: date,
-        progressAdded: 1,
-      },
-    });
-    const daysAfter = await db.taskCompletion.count({
-      where: { goalId: goal.id, completionDate: { not: null } },
-    });
-    const { growthStage, status } = growth(daysAfter, goal.durationDays);
-    await db.goal.update({
-      where: { id: goal.id, userId: user.id },
-      data: { status, plant: { update: { growthStage } } },
-    });
-    await db.milestone.updateMany({
-      where: { goalId: goal.id, completed: false, targetValue: { lte: daysAfter } },
-      data: { completed: true, completedAt: new Date() },
-    });
-    const event = await db.wateringEvent.create({
-      data: {
-        plantId: plant.id,
-        userId: user.id,
-        taskCompletionId: completion.id,
-        daysBefore: goal.completedDays,
-        daysAfter,
-      },
-    });
-    const updated = await detail(user, goal.id, db, date);
-    return { goal: updated, plant: updated.plant, completion, event, task: updatedTask };
+    const reward = await creditDay(db, user, date, goal, plant.id, task?.id);
+    return { ...reward, task: updatedTask };
   });
+}
+
+// The caller verifies eligibility in the same serializable transaction.
+export async function creditDay(
+  db: Tx,
+  user: Owner,
+  date: Date,
+  goal: { id: string; durationDays: number },
+  plantId: string,
+  taskId?: string,
+) {
+  const goalId = goal.id;
+  const completion = await db.taskCompletion.create({
+    data: {
+      goalId,
+      userId: user.id,
+      taskId,
+      completionDate: date,
+      progressAdded: 1,
+    },
+  });
+  const daysAfter = await db.taskCompletion.count({
+    where: { goalId, completionDate: { not: null } },
+  });
+  const { growthStage, status } = growth(daysAfter, goal.durationDays);
+  await db.goal.update({
+    where: { id: goalId, userId: user.id },
+    data: { status, plant: { update: { growthStage } } },
+  });
+  await db.milestone.updateMany({
+    where: { goalId, completed: false, targetValue: { lte: daysAfter } },
+    data: { completed: true, completedAt: new Date() },
+  });
+  const event = await db.wateringEvent.create({
+    data: {
+      plantId,
+      userId: user.id,
+      taskCompletionId: completion.id,
+      daysBefore: daysAfter - 1,
+      daysAfter,
+    },
+  });
+  const updated = await detail(user, goalId, db, date);
+  return { goal: updated, plant: updated.plant, completion, event };
 }
 export function garden(user: Owner) {
   return atomic(async (db) => {
