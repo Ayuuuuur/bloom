@@ -174,6 +174,7 @@ export default function Journal({ today }: { today: string }) {
                         body,
                       );
                       setEntry(saved);
+                      openDay(saved.entryDate);
                       setScreen("read");
                       setNotice("Entry saved.");
                       reload((n) => n + 1);
