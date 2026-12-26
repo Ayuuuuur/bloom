@@ -29,20 +29,25 @@ enum Species {
 }
 
 model User {
-  journalEntries   JournalEntry[]
-  journalTags      JournalTag[]
-  id               String            @id @default(cuid())
-  name             String
-  email            String            @unique
-  passwordHash     String
-  timezone         String            @default("UTC")
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  goals            Goal[]
-  habits           Habit[]
-  habitCompletions HabitCompletion[]
-  completions      TaskCompletion[]
-  events           WateringEvent[]
+  financeCategories FinanceCategory[]
+  transactions      Transaction[]
+  budgets           Budget[]
+  savingsGoals      SavingsGoal[]
+  subscriptions     Subscription[]
+  journalEntries    JournalEntry[]
+  journalTags       JournalTag[]
+  id                String            @id @default(cuid())
+  name              String
+  email             String            @unique
+  passwordHash      String
+  timezone          String            @default("UTC")
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  goals             Goal[]
+  habits            Habit[]
+  habitCompletions  HabitCompletion[]
+  completions       TaskCompletion[]
+  events            WateringEvent[]
 }
 
 model Goal {
@@ -224,4 +229,104 @@ model JournalTag {
   entries        JournalEntry[]
 
   @@unique([userId, normalizedName])
+}
+
+enum FinanceType {
+  INCOME
+  EXPENSE
+}
+
+enum BillingFrequency {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+model FinanceCategory {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  type           FinanceType
+  name           String
+  normalizedName String
+  transactions   Transaction[]
+  budgets        Budget[]
+  subscriptions  Subscription[]
+
+  @@unique([userId, type, normalizedName])
+  @@unique([userId, id, type])
+  @@unique([userId, id])
+}
+
+model Transaction {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  type            FinanceType
+  amount          Decimal         @db.Decimal(18, 4)
+  currency        String          @db.Char(3)
+  categoryId      String
+  category        FinanceCategory @relation(fields: [userId, categoryId, type], references: [userId, id, type], onDelete: Restrict)
+  description     String
+  transactionDate DateTime        @db.Date
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([userId, transactionDate, id])
+  @@index([userId, categoryId, currency, transactionDate])
+}
+
+model Budget {
+  id         String          @id @default(cuid())
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  categoryId String
+  category   FinanceCategory @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
+  currency   String          @db.Char(3)
+  month      DateTime        @db.Date
+  limit      Decimal         @db.Decimal(18, 4)
+
+  @@unique([userId, month, currency, categoryId])
+}
+
+model SavingsGoal {
+  id            String                @id @default(cuid())
+  userId        String
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name          String
+  target        Decimal               @db.Decimal(18, 4)
+  currency      String                @db.Char(3)
+  deadline      DateTime?             @db.Date
+  contributions SavingsContribution[]
+
+  @@unique([userId, id])
+}
+
+model SavingsContribution {
+  id               String      @id @default(cuid())
+  userId           String
+  goalId           String
+  goal             SavingsGoal @relation(fields: [userId, goalId], references: [userId, id], onDelete: Cascade)
+  amount           Decimal     @db.Decimal(18, 4)
+  contributionDate DateTime    @db.Date
+  createdAt        DateTime    @default(now())
+
+  @@index([userId, goalId, contributionDate])
+}
+
+model Subscription {
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name            String
+  amount          Decimal          @db.Decimal(18, 4)
+  currency        String           @db.Char(3)
+  frequency       BillingFrequency
+  nextBillingDate DateTime         @db.Date
+  billingAnchor   Int
+  categoryId      String
+  category        FinanceCategory  @relation(fields: [userId, categoryId], references: [userId, id], onDelete: Restrict)
+  active          Boolean          @default(true)
+
+  @@index([userId, active, nextBillingDate])
 }
