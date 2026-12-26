@@ -29,6 +29,8 @@ enum Species {
 }
 
 model User {
+  journalEntries   JournalEntry[]
+  journalTags      JournalTag[]
   id               String            @id @default(cuid())
   name             String
   email            String            @unique
@@ -185,4 +187,41 @@ model HabitCompletion {
 
   @@unique([habitId, completionDate])
   @@index([userId, completionDate])
+}
+
+enum JournalMood {
+  Happy
+  Calm
+  Grateful
+  Motivated
+  Neutral
+  Sad
+  Stressed
+}
+
+model JournalEntry {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String
+  content    String
+  mood       JournalMood
+  entryDate  DateTime     @db.Date
+  isFavorite Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  tags       JournalTag[]
+
+  @@index([userId, entryDate, id])
+}
+
+model JournalTag {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  entries        JournalEntry[]
+
+  @@unique([userId, normalizedName])
 }
