@@ -511,3 +511,103 @@ test(
     );
   },
 );
+
+test(
+  "Journal CRUD, moods, tags, filters, calendar and privacy",
+  { skip: !process.env.BLOOM_TEST },
+  async () => {
+    assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(new URL(url).pathname.endsWith("_test"));
+    const guest = client(),
+      owner = client(),
+      other = client();
+    for (const path of ["journal", "journal/calendar", "journal/moods"]) {
+      const response = await guest.send(path);
+      assert.equal(response.status, 401);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+    }
+    for (const account of [owner, other]) {
+      const login = { email: randomUUID() + "@example.com", password: randomUUID() };
+      await account.api("auth/register", "POST", { ...login, name: "Journal test" });
+      await account.session("callback/credentials", login);
+      await account.api("auth/me");
+    }
+    const entry = {
+      title: "Sunday reflection",
+      content: "A secluded spot by the river",
+      entryDate: "2026-12-20",
+      mood: "Calm",
+      tags: ["Outside", "outside", "Memory"],
+    };
+    for (const invalid of [
+      { title: " " },
+      { content: " " },
+      { mood: "Unknown" },
+      { entryDate: "2026-02-30" },
+      { userId: "spoof" },
+    ]) {
+      assert.equal(
+        (await owner.send("journal", "POST", { ...entry, ...invalid })).status,
+        400,
+      );
+    }
+    const created = await owner.api("journal", "POST", entry);
+    const path = "journal/" + created.id;
+    assert.equal(created.tags.length, 2);
+    assert.equal(created.mood, "Calm");
+    assert.equal((await owner.api(path)).content, entry.content);
+    const tag = await owner.api("journal/tags", "POST", { name: "OUTSIDE" });
+    assert.equal(tag.id, created.tags.find((tag) => tag.name === "outside").id);
+    assert.notEqual(
+      (await other.api("journal/tags", "POST", { name: "outside" })).id,
+      tag.id,
+    );
+    for (const method of ["GET", "PATCH", "DELETE"]) {
+      assert.equal(
+        (
+          await other.send(
+            path,
+            method,
+            method === "PATCH" ? { isFavorite: true } : undefined,
+          )
+        ).status,
+        404,
+      );
+    }
+    assert.equal((await owner.send(path, "PATCH", {})).status, 400);
+    assert.equal((await other.api("journal?q=river")).entries.length, 0);
+    assert.deepEqual(await other.api("journal/calendar?month=2026-12"), []);
+    assert.deepEqual(await other.api("journal/moods?month=2026-12"), []);
+    for (const query of ["q=RIVER", "q=outside", "from=2026-12-20&to=2026-12-20"]) {
+      const { entries } = await owner.api("journal?" + query);
+      assert.equal(entries[0].id, created.id);
+      assert.ok(!("content" in entries[0]));
+    }
+    assert.equal((await owner.api("journal?to=2026-12-19")).entries.length, 0);
+    assert.equal((await owner.send("journal?from=2026-12-22&to=2026-12-20")).status, 400);
+    assert.equal((await owner.send("journal/calendar?month=2026-13")).status, 400);
+    const changed = await owner.api(path, "PATCH", {
+      mood: "Grateful",
+      isFavorite: true,
+      tags: ["Memory"],
+    });
+    assert.equal(changed.tags.length, 1);
+    assert.equal((await owner.api("journal?favorite=true")).entries[0].id, created.id);
+    for (const route of ["calendar", "moods"]) {
+      assert.deepEqual(await owner.api("journal/" + route + "?month=2026-12"), [
+        { date: entry.entryDate, mood: "Grateful", count: 1 },
+      ]);
+    }
+    for (let i = 0; i < 12; i++)
+      await owner.api("journal", "POST", { ...entry, title: "Another entry", tags: [] });
+    const first = await owner.api("journal");
+    const second = await owner.api("journal?page=2");
+    assert.equal(first.entries.length, 12);
+    assert.equal(first.hasMore, true);
+    assert.equal(second.entries.length, 1);
+    assert.ok(!first.entries.some((row) => row.id === second.entries[0].id));
+    await owner.api(path, "DELETE");
+    assert.equal((await owner.send(path)).status, 404);
+    assert.equal((await owner.api("journal?favorite=true")).entries.length, 0);
+  },
+);
