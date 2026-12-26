@@ -20,7 +20,10 @@ export async function respond(work: () => Promise<unknown>, status = 200) {
         error = new Problem(409, "Conflicting request. Refresh and try again.");
       if (e.code === "P2025") error = new Problem(404, "Record not found.");
     }
-    return Response.json({ error: error.message }, { status: error.status });
+    return Response.json(
+      { error: error.message },
+      { status: error.status, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }
 export async function body<T>(req: Request, schema: z.ZodType<T>) {
