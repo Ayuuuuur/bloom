@@ -611,3 +611,182 @@ test(
     assert.equal((await owner.api("journal?favorite=true")).entries.length, 0);
   },
 );
+
+test(
+  "Finance decimal totals, transactions, budgets, savings, subscriptions and ownership",
+  { skip: !process.env.BLOOM_TEST },
+  async () => {
+    assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(new URL(url).pathname.endsWith("_test"));
+    const owner = client(),
+      other = client();
+    assert.equal((await owner.send("finance/overview")).status, 401);
+    for (const c of [owner, other]) {
+      const credentials = {
+        email: randomUUID() + "@example.com",
+        password: randomUUID(),
+      };
+      await c.api("auth/register", "POST", { name: "Finance test", ...credentials });
+      await c.session("callback/credentials", credentials);
+      await c.api("auth/me");
+    }
+    const f = "finance/";
+    const categories = await owner.api(f + "categories");
+    assert.equal(categories.length, 13);
+    assert.equal((await owner.api(f + "categories")).length, 13);
+    const food = categories.find((row) => row.name === "Food");
+    const salary = categories.find((row) => row.name === "Salary");
+    const custom = await owner.api(f + "categories", "POST", {
+      name: "Books",
+      type: "EXPENSE",
+    });
+    assert.equal(
+      (await owner.send(f + "categories", "POST", { name: "books", type: "EXPENSE" }))
+        .status,
+      409,
+    );
+    const row = {
+      amount: "0.1",
+      currency: "MAD",
+      type: "EXPENSE",
+      categoryId: food.id,
+      description: "Tea",
+      transactionDate: "2026-12-10",
+    };
+    for (const amount of [0.1, "0", "-1", "1e2", "0.00001"]) {
+      assert.equal(
+        (await owner.send(f + "transactions", "POST", { ...row, amount })).status,
+        400,
+      );
+    }
+    assert.equal(
+      (await owner.send(f + "transactions", "POST", { ...row, currency: "ZZZ" })).status,
+      400,
+    );
+    assert.equal(
+      (await owner.send(f + "transactions", "POST", { ...row, categoryId: salary.id }))
+        .status,
+      404,
+    );
+    assert.equal((await other.send(f + "transactions", "POST", row)).status, 404);
+    const tea = await owner.api(f + "transactions", "POST", row);
+    assert.equal((await owner.api(f + "transactions/" + tea.id)).amount, "0.1");
+    await owner.api(f + "transactions", "POST", {
+      ...row,
+      amount: "0.2",
+      description: "Lunch",
+    });
+    await owner.api(f + "transactions", "POST", { ...row, amount: "3", currency: "EUR" });
+    await owner.api(f + "transactions", "POST", {
+      ...row,
+      amount: "20",
+      transactionDate: "2026-11-30",
+    });
+    await owner.api(f + "transactions", "POST", {
+      ...row,
+      amount: "100",
+      type: "INCOME",
+      categoryId: salary.id,
+    });
+    const overview = f + "overview?month=2026-12";
+    assert.deepEqual(await other.api(overview), []);
+    assert.deepEqual(await owner.api(overview), [
+      { currency: "EUR", income: "0", expenses: "3", balance: "-3" },
+      { currency: "MAD", income: "100", expenses: "0.3", balance: "79.7" },
+    ]);
+    assert.equal(
+      (
+        await owner.api(
+          f +
+            "transactions?q=lunch&categoryId=" +
+            food.id +
+            "&from=2026-12-01&to=2026-12-31",
+        )
+      ).items.length,
+      1,
+    );
+    for (const method of ["GET", "PATCH", "DELETE"]) {
+      assert.equal(
+        (
+          await other.send(
+            f + "transactions/" + tea.id,
+            method,
+            method === "PATCH" ? { amount: "3" } : undefined,
+          )
+        ).status,
+        404,
+      );
+    }
+    const budget = {
+      month: "2026-12",
+      categoryId: food.id,
+      currency: "MAD",
+      limit: "0.35",
+    };
+    const limit = await owner.api(f + "budgets", "POST", budget);
+    assert.equal((await other.send(f + "budgets", "POST", budget)).status, 404);
+    const budgetList = f + "budgets?month=2026-12";
+    assert.equal((await owner.api(budgetList))[0].warning, "APPROACHING");
+    assert.equal((await owner.api(budgetList))[0].remaining, "0.05");
+    await owner.api(f + "budgets/" + limit.id, "PATCH", { limit: "0.3" });
+    assert.equal((await owner.api(budgetList))[0].warning, "LIMIT_REACHED");
+    await owner.api(f + "transactions/" + tea.id, "PATCH", {
+      categoryId: custom.id,
+      amount: "0.15",
+    });
+    assert.equal((await owner.api(budgetList))[0].spent, "0.2");
+    await owner.api(f + "transactions/" + tea.id, "DELETE");
+    assert.equal((await owner.api(overview))[1].expenses, "0.2");
+    const goal = await owner.api(f + "savings", "POST", {
+      name: "Travel",
+      currency: "EUR",
+      target: "10",
+      deadline: "2027-02-01",
+    });
+    const add = f + "savings/" + goal.id + "/contributions";
+    assert.equal(
+      (await other.send(add, "POST", { amount: "1", contributionDate: "2026-12-26" }))
+        .status,
+      404,
+    );
+    const contribution = { amount: "6", contributionDate: "2026-12-26" };
+    const results = await Promise.all([
+      owner.send(add, "POST", contribution),
+      owner.send(add, "POST", contribution),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+    assert.equal((await owner.api(f + "savings"))[0].saved, "6");
+    assert.equal(
+      (await owner.send(f + "savings/" + goal.id, "PATCH", { target: "5" })).status,
+      409,
+    );
+    const sub = await owner.api(f + "subscriptions", "POST", {
+      name: "Library",
+      amount: "4",
+      currency: "EUR",
+      categoryId: custom.id,
+      frequency: "MONTHLY",
+      nextBillingDate: "2027-01-31",
+      active: true,
+    });
+    const advance = f + "subscriptions/" + sub.id + "/advance";
+    assert.equal(
+      (await other.send(advance, "POST", { expected: "2027-01-31" })).status,
+      404,
+    );
+    assert.match(
+      (await owner.api(advance, "POST", { expected: "2027-01-31" })).nextBillingDate,
+      /2027-02-28/,
+    );
+    assert.equal(
+      (await owner.send(advance, "POST", { expected: "2027-01-31" })).status,
+      409,
+    );
+    assert.match(
+      (await owner.api(advance, "POST", { expected: "2027-02-28" })).nextBillingDate,
+      /2027-03-31/,
+    );
+    assert.equal((await owner.api(overview))[0].expenses, "3");
+    assert.deepEqual(await other.api(f + "subscriptions"), []);
+  },
+);
