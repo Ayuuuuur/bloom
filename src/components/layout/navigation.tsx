@@ -39,9 +39,11 @@ const names = [
   "Settings",
 ];
 export function Sidebar({
+  linksOnly = false,
   show,
   close,
 }: {
+  linksOnly?: boolean;
   show: (name: string) => void;
   close: () => void;
 }) {
@@ -68,7 +70,9 @@ export function Sidebar({
               <span>{name}</span>
             </>
           );
-          return i < 2 || name === "Habits" ? (
+          const hasPage = i < 2 || name === "Habits" || name === "Journal";
+          if (linksOnly && !hasPage) return null;
+          return hasPage ? (
             <Link
               href={href}
               key={name}
