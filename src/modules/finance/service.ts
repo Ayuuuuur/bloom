@@ -183,15 +183,20 @@ export async function savings(userId: string) {
 }
 export const createSavings = (userId: string, data: z.output<typeof input.savings>) =>
   prisma.savingsGoal.create({ data: { ...data, userId } });
+// Acquire the owner-scoped row lock before reading contribution totals.
+async function lockSavingsGoal(db: Tx, userId: string, id: string) {
+  const rows = await db.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM "SavingsGoal" WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
+  found(rows[0]);
+}
 export function editSavings(
   userId: string,
   id: string,
   data: z.output<typeof input.savingsEdit>,
 ) {
-  return atomic(async (db) => {
-    found(
-      await db.savingsGoal.findUnique({ where: { id, userId }, select: { id: true } }),
-    );
+  return prisma.$transaction(async (db) => {
+    await lockSavingsGoal(db, userId, id);
     if (data.target) {
       const { _sum } = await db.savingsContribution.aggregate({
         where: { userId, goalId: id },
@@ -210,7 +215,8 @@ export function contribute(
   goalId: string,
   data: z.output<typeof input.contribution>,
 ) {
-  return atomic(async (db) => {
+  return prisma.$transaction(async (db) => {
+    await lockSavingsGoal(db, userId, goalId);
     const goal = found(
       await db.savingsGoal.findUnique({ where: { id: goalId, userId } }),
     );
