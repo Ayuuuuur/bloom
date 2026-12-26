@@ -70,7 +70,8 @@ export function Sidebar({
               <span>{name}</span>
             </>
           );
-          const hasPage = i < 2 || name === "Habits" || name === "Journal";
+          const hasPage =
+            i < 2 || name === "Habits" || name === "Journal" || name === "Finance";
           if (linksOnly && !hasPage) return null;
           return hasPage ? (
             <Link
