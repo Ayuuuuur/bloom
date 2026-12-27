@@ -1,6 +1,6 @@
-# Journal and mood tracking
+# Note and mood tracking
 
-Open Journal from Bloom’s sidebar after signing in. Create an entry with a title, reflection, date, and one mood. The editor defaults to the account’s local date. Separate tags with commas. Favorites, search, calendar dates, and mood history all use the same entry records.
+Open Note from Bloom’s sidebar after signing in. Create an entry with a title, reflection, date, and one mood. The editor defaults to the account’s local date. Separate tags with commas. Favorites, search, calendar dates, and mood history all use the same entry records.
 
 ## Data and privacy
 

@@ -1,6 +1,6 @@
 # Bloom
 
-Bloom is a personal garden for your goals. Each goal grows one plant. The dashboard and garden use the signed-in account’s PostgreSQL records. The illustrated weather and avatar remain decorative. Habits track daily and weekly routines. Journal and Finance are reserved for later tickets.
+Bloom is a personal garden for your goals. Each goal grows one plant. The dashboard and garden use the signed-in account’s PostgreSQL records. The illustrated weather and avatar remain decorative. Habits track daily and weekly routines. Note, Finance and Analytics use the same private records.
 
 ## Local setup
 
@@ -36,10 +36,20 @@ Each numbered day represents one actual check-in. Skipping dates preserves progr
 Open [Habits](http://localhost:3000/habits) from the sidebar, or complete today's habits from the dashboard. Choose **New habit** and set a name, description, category, daily or weekly frequency, start date and optional reminder time. Weekly habits use a target of 1–7 check-ins per week. Reminder times are shown in the interface only. No notifications are sent.
 
 - Each habit has one check-in per local date, enforced by a unique habit/date record. The server supplies the date from the account timezone.
-- Weeks run Monday to Sunday. A weekly habit stops accepting check-ins once its target is met. Its weekly rate is check-ins divided by target. A daily rate divides by the days elapsed since the start.
+- Weeks run Monday to Sunday. A weekly habit stops accepting check-ins once its target is met. Its weekly rate is check-ins divided by target. A daily rate divides by every day of the week, or by the days from the start date to Sunday in a habit's first week.
 - A daily streak counts consecutive days. A weekly streak counts consecutive weeks that met their target. The current day or week stays open until it ends, so an unfinished period never breaks a streak early. The longest streak is always kept.
 - Archiving hides a habit and stops new check-ins, but its history and calendar stay available under **View archive**.
 - A habit is independent by default and never changes a goal. To link one, pick an active goal in **Water a goal**. The first linked check-in each day waters that goal, if it still needs credit, in the same transaction. Further linked habits that day only record themselves. Archiving a goal keeps the link in habit history.
+
+## Analytics
+
+Open [Analytics](http://localhost:3000/analytics) from the sidebar for the Overview, Goals, Habits, Note and Finance views. Choose this week (from Monday), this month, this year or a custom range of up to 366 days. Ranges end today or earlier in the account timezone. Everything is calculated from saved records on each request and nothing is cached. There is no combined life score.
+
+- Goal totals describe the last day of the range and leave out archived goals. Progress is credited days divided by the goal's current duration, averaged over goals that had started. Completion rate is completed goals divided by all goals.
+- Habit completion rate is credited check-ins divided by targeted check-ins. A daily habit is due on each day of the range, including today. A weekly habit is measured on every whole Monday to Sunday week the range touches, including the current one. Targets never exceed the days a habit existed that week, and extra check-ins earn no credit.
+- Streaks use the full history up to the end of the range with the rules above. Archived habits show only their longest streak.
+- Note charts count entries and the moods chosen for them. Titles and text are never read. Entries per week is entries divided by days in the range, times seven.
+- Finance amounts are summed as exact decimals and kept separate for each currency. Budgets compare a full monthly limit with that whole month's spending. Savings include contributions up to the end of the range. Subscription costs cover subscriptions active now, whatever the range, with a monthly average of (weekly × 52 + monthly × 12 + yearly) ÷ 12.
 
 ## Migrating existing goals
 
@@ -82,12 +92,20 @@ All paths are under `/api`. Send JSON for mutations that take fields. Auth.js ha
 | POST               | /tasks/:id/complete      | Same daily credit limit as direct plant watering                      |
 | GET, POST          | /goals/:id/milestones    | Optional API with title and targetValue in days                       |
 | PATCH              | /milestones/:id          | Edit title or targetValue                                             |
+| GET                | /analytics/overview      | Summary of goals, habits, journal and finance                         |
+| GET                | /analytics/goals         | Totals, progress over time, check-ins and growth stages               |
+| GET                | /analytics/habits        | Completion rate, streaks, daily, weekly and monthly activity          |
+| GET                | /analytics/journal       | Entry frequency and mood counts                                       |
+| GET                | /analytics/finance       | Cash flow, categories, budgets, savings and subscriptions             |
+
+Analytics endpoints accept `period=week`, `month` (default), `year` or `custom` with `from` and `to`. They return `{range, data}`.
 
 ## Checks
 
 ```sh
 node tests/growth.test.mjs
 node tests/habits.test.mjs
+node tests/analytics.test.mjs
 npm run db:validate
 npm run lint
 npm run typecheck
@@ -110,6 +128,7 @@ In another shell in the project root run
 ```sh
 export DATABASE_URL="$(node --env-file=.env -p 'const u=new URL(process.env.DATABASE_URL);u.pathname="/bloom_test";u.href')"
 AUTH_URL=http://127.0.0.1:3150 BLOOM_TEST=1 node tests/integration.test.mjs
+AUTH_URL=http://127.0.0.1:3150 BLOOM_TEST=1 node tests/analytics.test.mjs
 ```
 
 For production set AUTH_URL to the canonical HTTPS origin and supply AUTH_SECRET and DATABASE_URL at runtime. Run migrations before serving. For the optional Dockerfile, use a database address reachable from inside the app container.
