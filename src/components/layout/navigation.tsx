@@ -33,11 +33,15 @@ const names = [
   "Garden",
   "Goals",
   "Habits",
-  "Journal",
+  "Note",
   "Finance",
   "Analytics",
   "Settings",
 ];
+// The Note section keeps its original /journal address.
+export function sectionHref(name: string) {
+  return name === "Note" ? "/journal" : "/" + name.toLowerCase();
+}
 export function Sidebar({
   linksOnly = false,
   show,
@@ -63,7 +67,7 @@ export function Sidebar({
       <nav>
         {items.map((Icon, i) => {
           const name = names[i],
-            href = "/" + name.toLowerCase();
+            href = sectionHref(name);
           const label = (
             <>
               <Icon />
@@ -71,7 +75,11 @@ export function Sidebar({
             </>
           );
           const hasPage =
-            i < 2 || name === "Habits" || name === "Journal" || name === "Finance";
+            i < 2 ||
+            name === "Habits" ||
+            name === "Note" ||
+            name === "Finance" ||
+            name === "Analytics";
           if (linksOnly && !hasPage) return null;
           return hasPage ? (
             <Link

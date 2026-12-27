@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, Plus, Wallet } from "lucide-react";
-import { Sidebar } from "@/components/layout/navigation";
+import { Sidebar, sectionHref } from "@/components/layout/navigation";
 import { Editor, labels, type Category, type Draft, type RecordItem } from "./editor";
 
 const sections = {
@@ -195,15 +195,17 @@ export default function Finance({ today }: { today: string }) {
           </button>
           {menu && (
             <nav className="finance-mobile" aria-label="Bloom sections">
-              {["Dashboard", "Garden", "Habits", "Journal", "Finance"].map((name) => (
-                <Link
-                  key={name}
-                  href={"/" + name.toLowerCase()}
-                  onClick={() => setMenu(false)}
-                >
-                  {name}
-                </Link>
-              ))}
+              {["Dashboard", "Garden", "Habits", "Note", "Finance", "Analytics"].map(
+                (name) => (
+                  <Link
+                    key={name}
+                    href={sectionHref(name)}
+                    onClick={() => setMenu(false)}
+                  >
+                    {name}
+                  </Link>
+                ),
+              )}
             </nav>
           )}
           <small>

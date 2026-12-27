@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, Plus, Star, Lock } from "lucide-react";
-import { Sidebar } from "@/components/layout/navigation";
+import { Sidebar, sectionHref } from "@/components/layout/navigation";
 import type { Entry, listEntries } from "@/modules/journal/service";
 import { Editor } from "./editor";
 import { formatDay, TimelineView, type Timeline } from "./timeline";
@@ -117,21 +117,23 @@ export default function Journal({ today }: { today: string }) {
           </button>
           {menu && (
             <nav className="journal-mobile" aria-label="Bloom sections">
-              {["Dashboard", "Garden", "Habits", "Journal"].map((name) => (
-                <Link
-                  href={"/" + name.toLowerCase()}
-                  key={name}
-                  onClick={() => setMenu(false)}
-                >
-                  {name}
-                </Link>
-              ))}
+              {["Dashboard", "Garden", "Habits", "Note", "Finance", "Analytics"].map(
+                (name) => (
+                  <Link
+                    href={sectionHref(name)}
+                    key={name}
+                    onClick={() => setMenu(false)}
+                  >
+                    {name}
+                  </Link>
+                ),
+              )}
             </nav>
           )}
           <small>
-            <Lock size={14} /> Private journal
+            <Lock size={14} /> Private notes
           </small>
-          <h1>Your journal</h1>
+          <h1>Your notes</h1>
           <button
             className="action"
             disabled={busy}
@@ -158,7 +160,7 @@ export default function Journal({ today }: { today: string }) {
           {screen !== "list" ? (
             <section className="glass journal-surface">
               <button className="underline" disabled={busy} onClick={back}>
-                Back to journal
+                Back to notes
               </button>
               {screen === "edit" || screen === "new" ? (
                 <Editor
@@ -321,7 +323,7 @@ export default function Journal({ today }: { today: string }) {
                 </form>
               )}
               {loading ? (
-                <p role="status">Loading journal…</p>
+                <p role="status">Loading notes…</p>
               ) : (
                 !error &&
                 (tab === "Calendar" || tab === "Mood history" ? (
