@@ -49,7 +49,7 @@ test("a habit is never counted before its start or after today", () => {
   assert.equal(ahead.longest, 1);
 });
 
-test("daily weekly-rate uses the days elapsed since the start", () => {
+test("daily weekly-rate uses all days of the week from the start date", () => {
   const rate = stats(daily("2026-12-21"), ["2026-12-21", "2026-12-23"], "2026-12-23");
   assert.deepEqual([rate.weekCount, rate.weekTarget, rate.weeklyRate], [2, 7, 29]);
   const midweek = stats(daily("2026-12-23"), ["2026-12-23"], "2026-12-23");
