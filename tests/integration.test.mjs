@@ -49,7 +49,14 @@ test(
     t.after(() => db.end());
     const a = client(),
       b = client();
-    assert.equal((await a.send("garden")).status, 401);
+    const denied = await a.send("garden");
+    assert.equal(denied.status, 401);
+    for (const { headers } of [denied, await fetch(base + "/login")]) {
+      assert.equal(headers.get("content-security-policy"), "frame-ancestors 'none'");
+      assert.equal(headers.get("x-frame-options"), "DENY");
+      assert.equal(headers.get("x-content-type-options"), "nosniff");
+      assert.equal(headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    }
     for (const user of [a, b]) {
       const credentials = {
         email: randomUUID() + "@example.com",
@@ -513,7 +520,7 @@ test(
 );
 
 test(
-  "Journal CRUD, moods, tags, filters, calendar and privacy",
+  "Note CRUD, moods, tags, filters, calendar and privacy",
   { skip: !process.env.BLOOM_TEST },
   async () => {
     assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
